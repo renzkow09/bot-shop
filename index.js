@@ -173,7 +173,22 @@ let memoryStats = {
     funnel: { total: {}, daily: {}, failedReasons: {} },
     growth: {
         winbacks: [], vipOffersSent: {}, lastDropKey: "", lastPurchaseAt: {}, lastFunnelAlertAt: 0,
-        ticketBoost: { campaigns: 0, messagesSent: 0, uniqueBuyers: 0, conversions: 0, revenueGenerated: 0, lastCampaignAt: 0, lastCampaignSent: 0, users: {}, channels: {}, daily: {}, recentConversions: [] }
+        ticketBoost: { campaigns: 0, messagesSent: 0, uniqueBuyers: 0, conversions: 0, revenueGenerated: 0, lastCampaignAt: 0, lastCampaignSent: 0, users: {}, channels: {}, daily: {}, recentConversions: [] },
+        lateNightDrop: {
+            autoEnabled: true,
+            days: ['Thu', 'Fri', 'Sat', 'Sun', 'Mon'],
+            hour: 23,
+            minute: 0,
+            spots: 5,
+            discount: 30,
+            durationMinutes: 45,
+            promoCode: 'CRAVING30',
+            productId: '',
+            channelId: '',
+            lastAutoRunKey: '',
+            activeDrop: null,
+            stats: { dropsLaunched: 0, spotsClaimed: 0, buyersConverted: 0, revenueGenerated: 0 }
+        }
     },
     mystery_box: { enabled: true, price: 15, tiers: [] },
     last_update: Date.now()
@@ -354,6 +369,780 @@ function recordTicketBoostPurchase({ userId, username, channelId, amount, itemSu
         if (dKeys.length > 90) { for (const dk of dKeys.slice(0, dKeys.length - 90)) delete tb.daily[dk]; }
         return true;
     } catch (e) { return false; }
+}
+
+// --- 🌙 Late-Night Craving Drops + Smart Balance / Leftover / Dirty-Upgrade Helpers ---
+function ensureLateNightDropConfig() {
+    if (!memoryStats.growth || typeof memoryStats.growth !== "object") {
+        memoryStats.growth = { winbacks: [], vipOffersSent: {}, lastDropKey: "", lastPurchaseAt: {}, lastFunnelAlertAt: 0 };
+    }
+    const def = {
+        autoEnabled: true,
+        days: ['Thu', 'Fri', 'Sat', 'Sun', 'Mon'],
+        hour: 23,
+        minute: 0,
+        spots: 5,
+        discount: 30,
+        durationMinutes: 45,
+        promoCode: 'CRAVING30',
+        productId: '',
+        channelId: '',
+        lastAutoRunKey: '',
+        activeDrop: null,
+        stats: { dropsLaunched: 0, spotsClaimed: 0, buyersConverted: 0, revenueGenerated: 0 }
+    };
+    if (!memoryStats.growth.lateNightDrop || typeof memoryStats.growth.lateNightDrop !== "object") {
+        memoryStats.growth.lateNightDrop = JSON.parse(JSON.stringify(def));
+    }
+    const lnd = memoryStats.growth.lateNightDrop;
+    if (typeof lnd.autoEnabled !== 'boolean') lnd.autoEnabled = true;
+    if (!Array.isArray(lnd.days)) lnd.days = ['Thu', 'Fri', 'Sat', 'Sun', 'Mon'];
+    lnd.hour = Math.min(23, Math.max(0, parseInt(lnd.hour !== undefined ? lnd.hour : 23, 10) || 0));
+    lnd.minute = Math.min(59, Math.max(0, parseInt(lnd.minute !== undefined ? lnd.minute : 0, 10) || 0));
+    lnd.spots = Math.min(50, Math.max(1, parseInt(lnd.spots || 5, 10) || 5));
+    lnd.discount = Math.min(80, Math.max(5, parseInt(lnd.discount || 30, 10) || 30));
+    lnd.durationMinutes = Math.min(360, Math.max(10, parseInt(lnd.durationMinutes || 45, 10) || 45));
+    lnd.promoCode = String(lnd.promoCode || 'CRAVING30').trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '') || 'CRAVING30';
+    if (typeof lnd.productId !== 'string') lnd.productId = '';
+    if (typeof lnd.channelId !== 'string') lnd.channelId = '';
+    if (typeof lnd.lastAutoRunKey !== 'string') lnd.lastAutoRunKey = '';
+    if (!lnd.stats || typeof lnd.stats !== 'object') lnd.stats = { dropsLaunched: 0, spotsClaimed: 0, buyersConverted: 0, revenueGenerated: 0 };
+    return lnd;
+}
+
+function buildLateNightDropComponents(ad, isEnded = false) {
+    const spotsLeft = Math.max(0, (ad.totalSpots || 5) - (ad.claimedSpots || 0));
+    const closed = isEnded || spotsLeft <= 0 || Date.now() >= (ad.expiresAt || 0);
+    const row = new ActionRowBuilder();
+    if (closed) {
+        row.addComponents(
+            new ButtonBuilder()
+                .setCustomId('claim_craving_drop')
+                .setLabel(spotsLeft <= 0 ? '🔒 All Spots Snatched Up' : '⏰ Flash Drop Ended')
+                .setStyle(ButtonStyle.Secondary)
+                .setDisabled(true),
+            new ButtonBuilder()
+                .setCustomId('open_shop_channel')
+                .setLabel('📩 Open Private Shop Room')
+                .setStyle(ButtonStyle.Success)
+        );
+    } else {
+        row.addComponents(
+            new ButtonBuilder()
+                .setCustomId('claim_craving_drop')
+                .setLabel(`💋 Claim My Spot (-${ad.discount}% · ${spotsLeft} left)`)
+                .setStyle(ButtonStyle.Danger),
+            new ButtonBuilder()
+                .setCustomId('open_shop_channel')
+                .setLabel('📩 Redeem Code')
+                .setStyle(ButtonStyle.Success)
+        );
+    }
+    return [row];
+}
+
+function buildLateNightDropEmbed(ad, isEnded = false) {
+    const spotsLeft = Math.max(0, (ad.totalSpots || 5) - (ad.claimedSpots || 0));
+    const soldOut = spotsLeft <= 0;
+    const closed = isEnded || soldOut || Date.now() >= (ad.expiresAt || 0);
+    const endUnix = Math.floor((ad.expiresAt || Date.now()) / 1000);
+    const tpl = (memoryStats.messages && memoryStats.messages.late_night_drop) ||
+        "🌙 **Still awake?** I couldn't sleep either… 😘🔥\n\nFirst **{spots} guys** to claim a private room tonight unlock **-{discount}% OFF** everything — including **{product}** (**£{orig_price} → £{price}**)!\n\n💋 Code **{promo}** is unlocked automatically when you tap **Claim My Spot** below — 100% private, instant DM delivery 🤫✨";
+    const desc = tpl
+        .replace(/\{spots\}/g, String(ad.totalSpots || 5))
+        .replace(/\{spots_left\}/g, String(spotsLeft))
+        .replace(/\{discount\}/g, String(ad.discount || 30))
+        .replace(/\{promo\}/g, String(ad.promoCode || 'CRAVING30'))
+        .replace(/\{product\}/g, String(ad.productName || 'Exclusive Pack'))
+        .replace(/\{orig_price\}/g, Number(ad.origPrice || 0).toFixed(2).replace(/\.00$/, ''))
+        .replace(/\{price\}/g, Number(ad.dropPrice || 0).toFixed(2));
+
+    const statusLine = closed
+        ? (soldOut ? `🔒 **SOLD OUT** — All **${ad.totalSpots}/${ad.totalSpots}** spots were claimed!` : `⏰ **FLASH DROP ENDED** — Watch out for the next late-night drop!`)
+        : `🔥 **Spots remaining:** **${spotsLeft} / ${ad.totalSpots}**  ·  ⏳ Ends <t:${endUnix}:R>`;
+
+    return new EmbedBuilder()
+        .setColor(closed ? '#4b5563' : '#ec4899')
+        .setTitle(closed ? '🌙 Late-Night Craving Drop — Closed' : `🌙 Late-Night Craving Drop — Only ${spotsLeft} Spot${spotsLeft === 1 ? '' : 's'} Left! 🔥`)
+        .setDescription(`${desc}\n\n━━━━━━━━━━━━━━━━━━━━━━\n${statusLine}`)
+        .setFooter({ text: '100% Private Room • Instant DM Delivery • Discreet & Safe 💋' });
+}
+
+async function refreshLateNightDropMessage(forceEnd = false) {
+    try {
+        const lnd = ensureLateNightDropConfig();
+        const ad = lnd.activeDrop;
+        if (!ad || !ad.channelId || !ad.messageId) return;
+        const ch = client.channels.cache.get(ad.channelId) || await client.channels.fetch(ad.channelId).catch(() => null);
+        if (!ch || !ch.messages) return;
+        const msg = await ch.messages.fetch(ad.messageId).catch(() => null);
+        if (!msg) return;
+        const ended = forceEnd || (ad.claimedSpots >= ad.totalSpots) || (Date.now() >= ad.expiresAt);
+        await msg.edit({
+            embeds: [buildLateNightDropEmbed(ad, ended)],
+            components: buildLateNightDropComponents(ad, ended)
+        }).catch(() => {});
+    } catch (e) {}
+}
+
+async function launchLateNightDrop({ isAuto = false, overrides = {} } = {}) {
+    const lnd = ensureLateNightDropConfig();
+    // If an earlier activeDrop is still displayed, close its embed cleanly first
+    if (lnd.activeDrop && !lnd.activeDrop.ended) {
+        lnd.activeDrop.ended = true;
+        await refreshLateNightDropMessage(true).catch(() => {});
+    }
+    const totalSpots = Math.min(50, Math.max(1, parseInt(overrides.spots || lnd.spots || 5, 10) || 5));
+    const discount = Math.min(80, Math.max(5, parseInt(overrides.discount || lnd.discount || 30, 10) || 30));
+    const durationMins = Math.min(360, Math.max(10, parseInt(overrides.durationMinutes || lnd.durationMinutes || 45, 10) || 45));
+    const promoCode = String(overrides.promoCode || lnd.promoCode || 'CRAVING30').trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '') || 'CRAVING30';
+    const targetChannelId = String(overrides.channelId || lnd.channelId || SHOP_CHANNEL_ID).trim();
+
+    // Pick product
+    const wantedProdId = overrides.productId !== undefined ? overrides.productId : lnd.productId;
+    let chosenEntry = null;
+    if (wantedProdId && memoryStats.products && memoryStats.products[wantedProdId] && !isArchivedProduct(memoryStats.products[wantedProdId]) && memoryStats.products[wantedProdId].price !== 'Custom') {
+        chosenEntry = [wantedProdId, memoryStats.products[wantedProdId]];
+    }
+    if (!chosenEntry) {
+        chosenEntry = Object.entries(memoryStats.products || {}).find(([id, p]) => p && p.featured && !isArchivedProduct(p) && p.price !== 'Custom' && id !== 'VIP' && parseFloat(p.price) <= 35)
+            || Object.entries(memoryStats.products || {}).find(([id, p]) => p && !isArchivedProduct(p) && p.price !== 'Custom' && id !== 'VIP' && parseFloat(p.price) >= 10)
+            || Object.entries(memoryStats.products || {}).find(([, p]) => p && !isArchivedProduct(p) && p.price !== 'Custom');
+    }
+    const prodId = chosenEntry ? chosenEntry[0] : '6';
+    const prodName = chosenEntry ? chosenEntry[1].name : '3-Min Video';
+    const origPrice = chosenEntry ? (parseFloat(chosenEntry[1].price) || 15) : 15;
+    const dropPrice = Math.max(0.5, Math.round((origPrice * (1 - discount / 100)) * 100) / 100);
+
+    // Sync promo code with exact spot limit
+    if (!memoryStats.promo_codes) memoryStats.promo_codes = {};
+    memoryStats.promo_codes[promoCode] = {
+        discount,
+        limit: totalSpots,
+        used: 0,
+        createdAt: new Date().toLocaleDateString('en-US')
+    };
+
+    const shopChan = client.channels.cache.get(targetChannelId) || await client.channels.fetch(targetChannelId).catch(() => null);
+    if (!shopChan) throw new Error('Shop channel not accessible');
+
+    const now = Date.now();
+    const activeDrop = {
+        id: 'lnd_' + now,
+        isAuto: !!isAuto,
+        startedAt: now,
+        expiresAt: now + durationMins * 60 * 1000,
+        totalSpots,
+        claimedSpots: 0,
+        claimedUserIds: [],
+        convertedUserIds: [],
+        promoCode,
+        discount,
+        productId: prodId,
+        productName: prodName,
+        origPrice,
+        dropPrice,
+        channelId: shopChan.id,
+        messageId: null,
+        ended: false
+    };
+
+    const sentMsg = await shopChan.send({
+        embeds: [buildLateNightDropEmbed(activeDrop, false)],
+        components: buildLateNightDropComponents(activeDrop, false)
+    });
+    activeDrop.messageId = sentMsg.id;
+    lnd.activeDrop = activeDrop;
+    lnd.stats.dropsLaunched = (lnd.stats.dropsLaunched || 0) + 1;
+    trackFunnel('late_night_drop_launched', {});
+    trackFunnel('drop_announced', {});
+    addActivity('sale', `🌙 Late-Night Craving Drop launched (${totalSpots} spots · -${discount}% · ${promoCode})`);
+    systemLog('INFO', 'GROWTH', `Late-Night Craving Drop launched (${isAuto ? 'auto' : 'manual'}): ${prodName} -${discount}% (${totalSpots} spots) in #${shopChan.name || shopChan.id}`);
+    syncCloud();
+    return activeDrop;
+}
+
+function recordLateNightDropConversion({ userId, promoName, amount }) {
+    try {
+        const lnd = ensureLateNightDropConfig();
+        const ad = lnd.activeDrop;
+        if (!ad) return false;
+        const usedDropPromo = promoName && String(promoName).toUpperCase() === String(ad.promoCode).toUpperCase();
+        const wasClaimedUser = userId && Array.isArray(ad.claimedUserIds) && ad.claimedUserIds.includes(userId);
+        if (!usedDropPromo && !wasClaimedUser) return false;
+
+        if (!Array.isArray(ad.convertedUserIds)) ad.convertedUserIds = [];
+        if (userId && !ad.convertedUserIds.includes(userId)) {
+            ad.convertedUserIds.push(userId);
+            lnd.stats.buyersConverted = (lnd.stats.buyersConverted || 0) + 1;
+            trackFunnel('late_night_drop_converted', { userId });
+        }
+        // If user redeemed promo directly without clicking Claim Spot first, count their spot too
+        if (userId && !wasClaimedUser && ad.claimedSpots < ad.totalSpots) {
+            ad.claimedUserIds.push(userId);
+            ad.claimedSpots = Math.min(ad.totalSpots, (ad.claimedSpots || 0) + 1);
+            lnd.stats.spotsClaimed = (lnd.stats.spotsClaimed || 0) + 1;
+        }
+        lnd.stats.revenueGenerated = Math.round(((lnd.stats.revenueGenerated || 0) + (parseFloat(amount) || 0)) * 100) / 100;
+        if (ad.claimedSpots >= ad.totalSpots) ad.ended = true;
+        refreshLateNightDropMessage(ad.claimedSpots >= ad.totalSpots).catch(() => {});
+        return true;
+    } catch (e) { return false; }
+}
+
+function getEffectiveProductPrice(id, product, userId, promoObj) {
+    if (!product || product.price === "Custom") return null;
+    const raw = parseFloat(product.price);
+    if (isNaN(raw) || raw < 0) return null;
+    const isVIPPurchase = id === "VIP" || (product.category && String(product.category).includes("SUBSCRIPTION"));
+    let appliedDiscount = 0;
+    if (!isVIPPurchase && userId && memoryStats.subscriptions && memoryStats.subscriptions[userId]) {
+        appliedDiscount = 20;
+    }
+    if (!isVIPPurchase && promoObj && (parseFloat(promoObj.discount) || 0) > 0) {
+        appliedDiscount = Math.max(appliedDiscount, parseFloat(promoObj.discount) || 0);
+    }
+    const finalPrice = appliedDiscount > 0 ? Math.max(0, raw - (raw * appliedDiscount / 100)) : raw;
+    return {
+        raw: Math.round(raw * 100) / 100,
+        final: Math.round(finalPrice * 100) / 100,
+        discount: appliedDiscount,
+        isVIP: !!isVIPPurchase
+    };
+}
+
+function computeBestBalanceMatch(balance, userId, promoObj) {
+    const items = [];
+    for (const [id, p] of Object.entries(memoryStats.products || {})) {
+        if (isArchivedProduct(p)) continue;
+        if (p.stock && p.stock !== "∞" && parseInt(p.stock, 10) <= 0) continue;
+        const pr = getEffectiveProductPrice(id, p, userId, promoObj);
+        items.push({ id, name: p.name, category: p.category || 'Item', featured: !!p.featured, isCustom: p.price === "Custom", priceInfo: pr });
+    }
+    if (memoryStats.mystery_box && memoryStats.mystery_box.enabled) {
+        const mbRaw = parseFloat(memoryStats.mystery_box.price) || 15;
+        const mbPr = getEffectiveProductPrice('mystery_box', { name: '🎁 Mystery Box', price: String(mbRaw), category: 'MYSTERY' }, userId, promoObj);
+        items.push({ id: 'mystery_box', name: '🎁 Mystery Box', category: 'Feeling lucky? Win rare & legendary drops!', featured: false, isCustom: false, priceInfo: mbPr, isMystery: true });
+    }
+
+    const numericBal = (balance !== Infinity && balance > 0) ? Math.round(balance * 100) / 100 : null;
+    if (!numericBal) return { sortedItems: items, bestCombo: null };
+
+    // Sort items so exact/high balance matches (>= 70% of balance and <= balance) appear first!
+    const sortedItems = [...items].sort((a, b) => {
+        const pa = a.priceInfo ? a.priceInfo.final : Infinity;
+        const pb = b.priceInfo ? b.priceInfo.final : Infinity;
+        const fitA = pa <= numericBal + 0.005 ? (pa >= numericBal * 0.7 ? 2 : 1) : 0;
+        const fitB = pb <= numericBal + 0.005 ? (pb >= numericBal * 0.7 ? 2 : 1) : 0;
+        if (fitA !== fitB) return fitB - fitA;
+        if (fitA > 0 && Math.abs(pa - pb) > 0.01) return pb - pa; // highest fitting value first
+        if (a.featured !== b.featured) return a.featured ? -1 : 1;
+        return pa - pb;
+    });
+
+    // Find best 1-item or 2-item combination <= numericBal that maximizes total spent
+    const priced = items.filter(it => it.priceInfo && it.priceInfo.final > 0 && it.priceInfo.final <= numericBal + 0.005 && !(it.id === 'VIP' && memoryStats.subscriptions && memoryStats.subscriptions[userId]));
+    let bestCombo = null;
+    for (let i = 0; i < priced.length; i++) {
+        const a = priced[i];
+        const cand1 = { ids: [a.id], names: [a.name], total: a.priceInfo.final, leftover: Math.max(0, Math.round((numericBal - a.priceInfo.final) * 100) / 100), score: a.priceInfo.final + (a.featured ? 0.25 : 0) + 0.1 };
+        if (!bestCombo || cand1.score > bestCombo.score) bestCombo = cand1;
+        for (let j = i + 1; j < priced.length; j++) {
+            const b = priced[j];
+            const sum = Math.round((a.priceInfo.final + b.priceInfo.final) * 100) / 100;
+            if (sum <= numericBal + 0.005) {
+                const cand2 = { ids: [a.id, b.id], names: [a.name, b.name], total: sum, leftover: Math.max(0, Math.round((numericBal - sum) * 100) / 100), score: sum + ((a.featured || b.featured) ? 0.15 : 0) };
+                if (cand2.score > bestCombo.score) bestCombo = cand2;
+            }
+        }
+    }
+    return { sortedItems, bestCombo };
+}
+
+function findSmartLeftoverUpsell(leftoverBalance, excludeIds = [], userId = null, preferredUpsell = null) {
+    if (!leftoverBalance || leftoverBalance <= 0) return null;
+    const excluded = new Set(excludeIds || []);
+    if (userId && memoryStats.subscriptions && memoryStats.subscriptions[userId]) excluded.add('VIP');
+
+    // Unlimited promo voucher -> standard upsell
+    if (leftoverBalance === Infinity) {
+        if (preferredUpsell && preferredUpsell.product && !excluded.has(preferredUpsell.id) && !isArchivedProduct(preferredUpsell.product)) {
+            const raw = parseFloat(preferredUpsell.product.price) || 0;
+            const disc = preferredUpsell.discount || 20;
+            return { id: preferredUpsell.id, product: preferredUpsell.product, origPrice: raw, price: Math.round(raw * (1 - disc / 100) * 100) / 100, discount: disc, calibratedToExactBalance: false };
+        }
+        return null;
+    }
+
+    const rem = Math.round(leftoverBalance * 100) / 100;
+    if (rem < 1.5) return null;
+
+    const candidates = [];
+    for (const [id, p] of Object.entries(memoryStats.products || {})) {
+        if (excluded.has(id) || isArchivedProduct(p) || p.price === 'Custom') continue;
+        if (p.stock && p.stock !== "∞" && parseInt(p.stock, 10) <= 0) continue;
+        const raw = parseFloat(p.price);
+        if (isNaN(raw) || raw <= 0) continue;
+        const isVIP = id === 'VIP' || (p.category && String(p.category).includes('SUBSCRIPTION'));
+        if (isVIP && rem < raw) continue; // Don't discount VIP pass below £20
+        candidates.push({ id, product: p, raw, preferred: preferredUpsell && preferredUpsell.id === id });
+    }
+    if (!candidates.length) return null;
+
+    // 1) Look for an item whose catalog price is between [rem, rem * 1.65] -> calibrate to exact remaining balance so 100% of card is spent!
+    const exactStretch = candidates
+        .filter(c => c.raw >= rem && c.raw <= Math.max(rem + 5, rem * 1.65))
+        .sort((a, b) => (a.preferred !== b.preferred ? (a.preferred ? -1 : 1) : b.raw - a.raw));
+    if (exactStretch.length > 0) {
+        const pick = exactStretch[0];
+        const disc = pick.raw > rem ? Math.max(5, Math.round((1 - rem / pick.raw) * 100)) : 0;
+        return {
+            id: pick.id,
+            product: pick.product,
+            origPrice: pick.raw,
+            price: rem,
+            discount: disc,
+            calibratedToExactBalance: true
+        };
+    }
+
+    // 2) Otherwise pick the highest-value item <= rem (with standard 20% upsell perk if preferred)
+    const under = candidates
+        .map(c => {
+            const disc = c.preferred ? (preferredUpsell.discount || 20) : 15;
+            const pr = Math.min(rem, Math.max(1, Math.round(c.raw * (1 - disc / 100) * 100) / 100));
+            return { ...c, offerPrice: c.raw <= rem ? c.raw : pr, disc: c.raw <= rem ? 0 : disc };
+        })
+        .filter(c => c.offerPrice <= rem + 0.005)
+        .sort((a, b) => b.offerPrice - a.offerPrice);
+
+    if (under.length > 0) {
+        const pick = under[0];
+        return {
+            id: pick.id,
+            product: pick.product,
+            origPrice: pick.raw,
+            price: pick.offerPrice,
+            discount: pick.disc,
+            calibratedToExactBalance: Math.abs(pick.offerPrice - rem) < 0.05
+        };
+    }
+    return null;
+}
+
+function buildSmartMenuPayload(state, userId, headerText = null) {
+    const { sortedItems, bestCombo } = computeBestBalanceMatch(state.balance, userId, state.promo);
+    const pmenu = new StringSelectMenuBuilder()
+        .setCustomId('product_select')
+        .setPlaceholder('🛒 Pick what you crave (best matches on top!)')
+        .setMinValues(1);
+
+    let optCount = 0;
+    const numericBal = (state.balance !== Infinity && state.balance > 0) ? state.balance : null;
+    for (const item of sortedItems) {
+        if (optCount >= 25) break;
+        const labelPrefix = item.featured ? `⭐ ${item.name}` : item.name;
+        let priceSuffix = ' (Custom)';
+        let descPrefix = '';
+        if (!item.isCustom && item.priceInfo) {
+            const pi = item.priceInfo;
+            priceSuffix = pi.discount > 0
+                ? ` (£${pi.final.toFixed(2)} · -${pi.discount}%)`
+                : ` (£${pi.final.toFixed(2).replace(/\.00$/, '')})`;
+            if (numericBal && pi.final <= numericBal + 0.005 && pi.final >= numericBal * 0.7) {
+                descPrefix = '🔥 BEST MATCH · ';
+            }
+        }
+        pmenu.addOptions(
+            new StringSelectMenuOptionBuilder()
+                .setLabel(String(labelPrefix + priceSuffix).substring(0, 100))
+                .setDescription(String(descPrefix + (item.category || 'Item')).substring(0, 100))
+                .setValue(item.id)
+        );
+        optCount++;
+    }
+    if (optCount === 0) return null;
+    pmenu.setMaxValues(Math.min(optCount, 10));
+
+    const components = [new ActionRowBuilder().addComponents(pmenu)];
+    let recText = '';
+    if (bestCombo && numericBal) {
+        state.recommendedComboIds = bestCombo.ids;
+        const comboNames = bestCombo.names.join(' + ');
+        const shortBtnLabel = (`⚡ Spend Full Balance: ${comboNames} (£${bestCombo.total.toFixed(2)})`).substring(0, 80);
+        components.push(
+            new ActionRowBuilder().addComponents(
+                new ButtonBuilder()
+                    .setCustomId('quick_full_balance')
+                    .setLabel(shortBtnLabel)
+                    .setStyle(ButtonStyle.Success)
+            )
+        );
+        if (bestCombo.leftover <= 0.05) {
+            recText = `\n💋 **Best way to spend 100% of your £${numericBal.toFixed(2)} (£0 wasted):** **${comboNames}** (**£${bestCombo.total.toFixed(2)}**) — tap the green 1-click button below or choose from the menu! 🔥`;
+        } else {
+            recText = `\n💋 **Recommended for your £${numericBal.toFixed(2)}:** **${comboNames}** (**£${bestCombo.total.toFixed(2)}**) — tap 1-click below or pick anything from the menu *(plus a bonus treat awaits for your remaining £${bestCombo.leftover.toFixed(2)})*! 🔥`;
+        }
+    } else {
+        state.recommendedComboIds = null;
+    }
+
+    const balLabel = state.balance === Infinity
+        ? `${state.promo ? state.promo.discount : 100}% OFF`
+        : `£${(state.balance || 0).toFixed(2)}` + (state.promo ? ` + **-${state.promo.discount}%** (${state.promo.name})` : '');
+    const topLine = headerText || `✅ **Code accepted!** 🎉 You've got **${balLabel}** ready to spend.`;
+    return {
+        content: `${topLine}${recText}\n*(Select one or multiple items below — instant & discreet delivery straight to your DMs! 💛)*`,
+        components
+    };
+}
+
+async function deliverProductToUser(user, channel, prodId, product) {
+    const deliverables = [];
+    if (product.isBundle) {
+        const ids = resolveBundleIds(product);
+        if (ids.length) {
+            for (const bid of ids) {
+                const bp = memoryStats.products[bid];
+                if (bp && bp.link) deliverables.push({ name: bp.name, link: bp.link });
+            }
+        }
+        if (!deliverables.length && product.link) deliverables.push({ name: product.name, link: product.link });
+    } else {
+        deliverables.push({ name: product.name, link: product.link });
+    }
+    let deliveredOk = false;
+    for (const d of deliverables) {
+        const successEmbed = buildDeliveryEmbed(d.name, d.link);
+        const reviewRow = new ActionRowBuilder().addComponents(
+            new ButtonBuilder().setCustomId(`review_${prodId}`).setLabel('⭐ Leave a Review').setStyle(ButtonStyle.Secondary)
+        );
+        try {
+            await user.send({ embeds: [successEmbed], components: [reviewRow] });
+            deliveredOk = true;
+        } catch (e) {
+            if (channel) await channel.send((memoryStats.messages.checkout_failed_dm || '').replace('{product}', d.name)).catch(() => {});
+        }
+    }
+    return deliveredOk;
+}
+
+async function sendSmartLeftoverUpsellOffer(channel, userId, state, preferredUpsell = null) {
+    try {
+        if (!channel || !state) return false;
+        const maxUpsells = 2;
+        if ((state.upsellsTaken || 0) >= maxUpsells) return false;
+        const leftover = state.leftoverBalance;
+        if (!leftover || leftover <= 0) return false;
+
+        const smartUp = findSmartLeftoverUpsell(leftover, state.purchasedIds || state.cart || [], userId, preferredUpsell);
+        if (!smartUp || !smartUp.product || smartUp.price <= 0) return false;
+
+        let msgText = '';
+        if (smartUp.calibratedToExactBalance && leftover !== Infinity && smartUp.origPrice > smartUp.price) {
+            msgText = `🔥 **Wait <@${userId}>… don't leave £${leftover.toFixed(2)} sitting unused on your card!** 😘💋\nI unlocked **${smartUp.product.name}** *(normally £${smartUp.origPrice.toFixed(2).replace(/\.00$/, '')})* for your **exact £${smartUp.price.toFixed(2)} remaining balance** — tap below for instant 1-click DM delivery! ✨`;
+        } else if (leftover !== Infinity) {
+            msgText = `🔥 **One more little treat, <@${userId}>?** 😉 You still have **£${leftover.toFixed(2)}** left on your card!\nAdd **${smartUp.product.name}** right now for **£${smartUp.price.toFixed(2)}**${smartUp.discount > 0 ? ` (**-${smartUp.discount}% OFF**)` : ''} — 1 click, no new code needed! 💋`;
+        } else {
+            const tpl = (memoryStats.messages && memoryStats.messages.upsell_offer) || "🔥 Hey {user}, want to add **{upsell}** for **-{discount}% off**? Tap below — 1 click! 💛";
+            msgText = tpl
+                .replace(/\{user\}/g, `<@${userId}>`)
+                .replace(/\{product\}/g, (state.cartItems && state.cartItems[0] ? state.cartItems[0].name : 'your order'))
+                .replace(/\{upsell\}/g, smartUp.product.name)
+                .replace(/\{discount\}/g, String(smartUp.discount || 20));
+        }
+
+        const btnLabel = (`🔥 Unlock ${smartUp.product.name} (£${smartUp.price.toFixed(2)})`).substring(0, 80);
+        const upsellRow = new ActionRowBuilder().addComponents(
+            new ButtonBuilder().setCustomId(`upsell_buy_${smartUp.id}`).setLabel(btnLabel).setStyle(ButtonStyle.Success),
+            new ButtonBuilder().setCustomId('upsell_skip').setLabel('No thanks 💛').setStyle(ButtonStyle.Secondary)
+        );
+        await channel.send({ content: msgText, components: [upsellRow] }).catch(() => {});
+        state.pendingUpsell = { id: smartUp.id, price: Math.round(smartUp.price * 100) / 100, discount: smartUp.discount || 0 };
+        trackFunnel('upsell_offered', { userId });
+        return true;
+    } catch (e) {
+        return false;
+    }
+}
+
+async function executeTicketCheckout(interaction, state, selectedIds, opts = {}) {
+    const mode = opts.mode || 'normal';
+    try {
+        let total = 0;
+        let cartList = "";
+        let hasCustom = false;
+        state.cartItems = [];
+        state.cart = [...selectedIds];
+
+        for (const selected of state.cart) {
+            let product = memoryStats.products[selected];
+            if (selected === 'mystery_box' && memoryStats.mystery_box && memoryStats.mystery_box.enabled) {
+                product = { name: "🎁 Mystery Box", price: memoryStats.mystery_box.price || 15, category: "MYSTERY" };
+            }
+            if (!product || isArchivedProduct(product)) continue;
+
+            if (product.price === "Custom") {
+                hasCustom = true;
+                cartList += `- ${product.name} (Custom Request)\n`;
+                state.cartItems.push({ id: selected, name: product.name, price: 0, isCustom: true });
+            } else {
+                const pr = getEffectiveProductPrice(selected, product, interaction.user.id, state.promo);
+                const itemPrice = pr ? pr.final : (parseFloat(product.price) || 0);
+                const disc = pr ? pr.discount : 0;
+                total += itemPrice;
+                state.cartItems.push({ id: selected, name: product.name, price: itemPrice, discount: disc, isVIP: !!(pr && pr.isVIP) });
+            }
+        }
+
+        if (state.cartItems.length === 0) {
+            state.processing = false;
+            return await interaction.reply({ content: "❌ None of the selected items are currently available. Please pick another option! 💛", ephemeral: true }).catch(() => {});
+        }
+
+        state.cartTotal = Math.round(total * 100) / 100;
+
+        if (state.balance === undefined || (state.balance <= 0 && !state.promo)) {
+            state.processing = false;
+            return await interaction.reply({ content: `💡 **Almost there!** Send your **Rewarble code** in chat first so I can credit your balance 💛`, ephemeral: true }).catch(() => {});
+        }
+
+        // 💋 #6 Dirty Little Courtesy Mode: scale prices down to state.balance
+        if (mode === 'dirty_courtesy' && state.balance !== Infinity && state.cartTotal > state.balance && state.balance > 0) {
+            const ratio = state.balance / state.cartTotal;
+            let running = 0;
+            const paidItems = state.cartItems.filter(it => !it.isCustom);
+            paidItems.forEach((it, idx) => {
+                if (idx === paidItems.length - 1) {
+                    it.price = Math.max(0, Math.round((state.balance - running) * 100) / 100);
+                } else {
+                    it.price = Math.max(0, Math.round(it.price * ratio * 100) / 100);
+                    running += it.price;
+                }
+            });
+            state.cartTotal = Math.round(state.balance * 100) / 100;
+            if (!memoryStats.growth.dirtyUpgradesUsed) memoryStats.growth.dirtyUpgradesUsed = {};
+            memoryStats.growth.dirtyUpgradesUsed[interaction.user.id] = Date.now();
+        }
+
+        // Build formatted cartList after any courtesy scaling
+        cartList = state.cartItems.map(it => {
+            if (it.isCustom) return `- ${it.name} (Custom Request)`;
+            const note = mode === 'dirty_courtesy' ? ' *(1-Time Dirty Little Treat 💋)*' : (it.discount > 0 ? ` *(-${it.discount}% applied)*` : '');
+            return `- ${it.name} (£${it.price.toFixed(2)})${note}`;
+        }).join('\n') + '\n';
+
+        // 💋 #6 Insufficient Balance -> Trigger "Dirty Little Upgrade" Offer instead of cold rejection!
+        if (state.balance < state.cartTotal) {
+            state.processing = false;
+            const shortfall = Math.round((state.cartTotal - state.balance) * 100) / 100;
+            const { bestCombo: altCombo } = computeBestBalanceMatch(state.balance, interaction.user.id, state.promo);
+            const alreadyUsedDirty = !!(memoryStats.growth && memoryStats.growth.dirtyUpgradesUsed && memoryStats.growth.dirtyUpgradesUsed[interaction.user.id]);
+            const hasVIPItem = state.cartItems.some(i => i.isVIP);
+            const eligibleCourtesy = state.balance >= 5 && shortfall > 0 && shortfall <= 5.00 && shortfall <= state.cartTotal * 0.35 && !hasCustom && !hasVIPItem && !alreadyUsedDirty;
+            const wantedNames = state.cartItems.map(i => i.name).join(' + ');
+            const hasBuyLinks = Object.values(memoryStats.buy_links || {}).some(l => l && l.url);
+
+            state.pendingDirtyUpgrade = {
+                cartIds: eligibleCourtesy ? [...state.cart] : null,
+                altIds: altCombo ? [...altCombo.ids] : null,
+                altTotal: altCombo ? altCombo.total : 0,
+                altNames: altCombo ? altCombo.names.join(' + ') : ''
+            };
+            trackFunnel('dirty_upgrade_offered', { userId: interaction.user.id });
+
+            await interaction.deferUpdate().catch(() => {});
+
+            const row = new ActionRowBuilder();
+            let offerMsg = '';
+            if (eligibleCourtesy) {
+                const courtesyLbl = (`💋 Unlock Selection for £${state.balance.toFixed(2)} (1-Time Treat!)`).substring(0, 80);
+                row.addComponents(new ButtonBuilder().setCustomId('dirty_upgrade_accept').setLabel(courtesyLbl).setStyle(ButtonStyle.Danger));
+                if (altCombo) {
+                    const altLbl = (`🔥 Or Grab ${altCombo.names.join(' + ')} (£${altCombo.total.toFixed(2)})`).substring(0, 80);
+                    row.addComponents(new ButtonBuilder().setCustomId('dirty_upgrade_alt').setLabel(altLbl).setStyle(ButtonStyle.Success));
+                }
+                if (hasBuyLinks && row.components.length < 5) {
+                    row.addComponents(new ButtonBuilder().setCustomId('need_a_code').setLabel('💳 Top Up Code').setStyle(ButtonStyle.Secondary));
+                }
+                offerMsg = `💋 **Ooh <@${interaction.user.id}>… you're only £${shortfall.toFixed(2)} shy for ${wantedNames}!** *(Your balance: **£${state.balance.toFixed(2)}** vs **£${state.cartTotal.toFixed(2)}**)* 😉🔥\n\nSince it's just the two of us in here, I can let that **£${shortfall.toFixed(2)}** slide **this one time** and send **${wantedNames}** straight to your DMs for your **£${state.balance.toFixed(2)}** balance right now!\n*(Or tap the green alternative, or paste a 2nd Rewarble code here to stack your balance ✨)*`;
+            } else if (altCombo) {
+                const altLbl = (`🔥 Unlock ${altCombo.names.join(' + ')} (£${altCombo.total.toFixed(2)}) + -25% VIP Gift`).substring(0, 80);
+                row.addComponents(new ButtonBuilder().setCustomId('dirty_upgrade_alt').setLabel(altLbl).setStyle(ButtonStyle.Success));
+                if (hasBuyLinks) {
+                    row.addComponents(new ButtonBuilder().setCustomId('need_a_code').setLabel(`💳 Add £${Math.ceil(shortfall)} Voucher`).setStyle(ButtonStyle.Primary));
+                }
+                offerMsg = `💋 **Eyes on the big prize, <@${interaction.user.id}>?** 😘 **${wantedNames}** is **£${state.cartTotal.toFixed(2)}** and your current balance is **£${state.balance.toFixed(2)}** *(£${shortfall.toFixed(2)} short)*.\n\n🔥 **Two hot options right now:**\n1️⃣ Tap below to unlock **${altCombo.names.join(' + ')}** (**£${altCombo.total.toFixed(2)}**) immediately **+ get a secret \`-25%\` VIP code (\`UPGRADE25\`)** for your next order!\n2️⃣ Or grab a second Rewarble voucher and **paste it right here** — I'll stack both balances together automatically! ✨`;
+            } else {
+                if (hasBuyLinks) row.addComponents(new ButtonBuilder().setCustomId('need_a_code').setLabel('💳 Grab a Top-Up Code').setStyle(ButtonStyle.Success));
+                offerMsg = `💛 **Quick heads-up:** **${wantedNames}** is **£${state.cartTotal.toFixed(2)}**, while your current balance is **£${state.balance.toFixed(2)}**.\n👉 Paste a **second Rewarble code** right here in chat to stack your balance up to £${state.cartTotal.toFixed(2)} — your £${state.balance.toFixed(2)} stays 100% safe! ✨`;
+            }
+            if (interaction.channel) {
+                await interaction.channel.send({ content: offerMsg, components: row.components.length ? [row] : [] }).catch(() => {});
+            }
+            return;
+        }
+
+        // Valid checkout! Lock state immediately
+        state.validated = true;
+        state.redeemed = true;
+        state.pendingDirtyUpgrade = null;
+        if (state.promo && memoryStats.promo_codes && memoryStats.promo_codes[state.promo.name]) {
+            memoryStats.promo_codes[state.promo.name].used = (memoryStats.promo_codes[state.promo.name].used || 0) + 1;
+        }
+        trackFunnel('checkout_completed', { userId: interaction.user.id });
+
+        await interaction.update({
+            content: `📦 **Sending your treats right now… Menu locked!** 🔥\n\n${cartList}\n💰 **Total paid: £${state.cartTotal.toFixed(2)}**\n\n💛 Check your DMs in just a second!`,
+            components: []
+        }).catch(async () => {
+            await interaction.deferUpdate().catch(() => {});
+            if (interaction.channel) {
+                await interaction.channel.send(`📦 **Sending your treats right now…** 🔥\n\n${cartList}\n💰 **Total paid: £${state.cartTotal.toFixed(2)}**`).catch(() => {});
+            }
+        });
+
+        const priceById = {};
+        for (const item of (state.cartItems || [])) priceById[item.id] = item.price;
+        const leftoverBalance = (state.balance === Infinity) ? Infinity : Math.max(0, Math.round(((state.balance || 0) - state.cartTotal) * 100) / 100);
+        state.leftoverBalance = leftoverBalance;
+        state.purchasedIds = [...state.cart];
+        state.upsellsTaken = 0;
+        let upsellCandidate = null;
+
+        for (const selected of state.cart) {
+            let product = null;
+            let isMysteryBox = false;
+            let dropTier = null;
+            let resolvedId = selected;
+
+            if (selected === 'mystery_box' && memoryStats.mystery_box && memoryStats.mystery_box.enabled) {
+                isMysteryBox = true;
+                const roll = Math.random() * 100;
+                let accumulated = 0;
+                for (const tier of memoryStats.mystery_box.tiers || []) {
+                    accumulated += parseFloat(tier.chance);
+                    if (roll <= accumulated) {
+                        dropTier = tier;
+                        break;
+                    }
+                }
+
+                if (dropTier && memoryStats.products[dropTier.productId]) {
+                    product = memoryStats.products[dropTier.productId];
+                    resolvedId = dropTier.productId;
+                    state.purchasedIds.push(resolvedId);
+                    await interaction.channel.send(`🎉 **MYSTERY BOX OPENED!**\nYou unboxed: **${product.name}** (${dropTier.tierName} Tier)! 🔥`).catch(() => {});
+
+                    if (dropTier.announce) {
+                        try {
+                            const shopChan = await client.channels.fetch(SHOP_CHANNEL_ID).catch(() => null);
+                            if (shopChan) {
+                                const embed = new EmbedBuilder()
+                                    .setColor('#ec4899')
+                                    .setTitle('🎲 MYSTERY BOX JACKPOT!')
+                                    .setDescription(`Someone just spun the **🎁 Mystery Box** and unlocked a **${dropTier.tierName}** treat: **${product.name}** in their private DMs! 🔥🤫\n\nFeeling lucky tonight? Tap **📩 Redeem Code** to try yours!`);
+                                await shopChan.send({ embeds: [embed] }).catch(() => {});
+                            }
+                        } catch (e) {}
+                    }
+                } else {
+                    product = Object.values(memoryStats.products || {}).find(p => p && !p.archived && !p.isBundle) || null;
+                    if (product) await interaction.channel.send(`🎉 **MYSTERY BOX OPENED!**\nYou unboxed: **${product.name}**!`).catch(() => {});
+                }
+            } else {
+                product = memoryStats.products[selected];
+            }
+
+            if (!product) continue;
+
+            if (product.price === "Custom") {
+                logStat('custom_request', 0, { username: interaction.user.username, userId: interaction.user.id, productName: product.name });
+                continue;
+            }
+
+            if (product.stock && product.stock !== "∞") {
+                const s = parseInt(product.stock, 10);
+                if (!isNaN(s) && s > 0 && memoryStats.products[selected]) memoryStats.products[selected].stock = (s - 1).toString();
+            }
+
+            const paidPrice = (priceById[selected] !== undefined) ? priceById[selected] : (parseFloat(product.price) || 0);
+            const isVIPPurchase = selected === "VIP" || (product.category && String(product.category).includes("SUBSCRIPTION"));
+
+            logStat('revenue', paidPrice, { username: interaction.user.username, userId: interaction.user.id, productId: resolvedId, productName: isMysteryBox ? `🎁 Mystery Box — ${product.name}` : product.name });
+
+            if (isVIPPurchase) {
+                const now = Date.now();
+                const thirtyDays = 30 * 24 * 60 * 60 * 1000;
+                if (!memoryStats.subscriptions) memoryStats.subscriptions = {};
+                if (memoryStats.subscriptions[interaction.user.id]) {
+                    memoryStats.subscriptions[interaction.user.id].expiresAt += thirtyDays;
+                    memoryStats.subscriptions[interaction.user.id].notified = false;
+                } else {
+                    memoryStats.subscriptions[interaction.user.id] = { username: interaction.user.username, expiresAt: now + thirtyDays, notified: false };
+                }
+                try {
+                    const member = await interaction.guild.members.fetch(interaction.user.id);
+                    await member.roles.add(VIP_ROLE_ID).catch(() => {});
+                    const reviewRowVIP = new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId(`review_${selected}`).setLabel('⭐ Leave a Review').setStyle(ButtonStyle.Secondary));
+                    await interaction.user.send({ content: memoryStats.messages.vip_welcome, components: [reviewRowVIP] }).catch(() => {});
+                    trackFunnel('delivered', { userId: interaction.user.id });
+                } catch (e) {}
+            } else {
+                const deliveredOk = await deliverProductToUser(interaction.user, interaction.channel, selected, product);
+                if (deliveredOk) trackFunnel('delivered', { userId: interaction.user.id });
+                if (!upsellCandidate && product.upsellId && memoryStats.products[product.upsellId] && !state.cart.includes(product.upsellId)) {
+                    upsellCandidate = { id: product.upsellId, product: memoryStats.products[product.upsellId], discount: parseInt(product.upsellDiscount || 20, 10) || 20 };
+                }
+            }
+        }
+
+        const paidItemsSummary = (state.cartItems || []).filter(i => !i.isCustom).map(i => i.name).join(', ');
+        if ((state.cartItems || []).some(i => !i.isCustom)) {
+            recordTicketBoostPurchase({
+                userId: interaction.user.id,
+                username: interaction.user.username,
+                channelId: interaction.channel ? interaction.channel.id : null,
+                amount: state.cartTotal,
+                itemSummary: paidItemsSummary || 'Shop Order',
+                isUpsell: false
+            });
+            recordLateNightDropConversion({
+                userId: interaction.user.id,
+                promoName: state.promo ? state.promo.name : null,
+                amount: state.cartTotal
+            });
+        }
+        syncCloud();
+
+        // Gift -25% UPGRADE25 code when customer chose the Dirty Little Upgrade alternative
+        if (opts.giftUpgradeCode) {
+            await interaction.channel.send(`🎁 **Secret VIP Gift Unlocked:** Use code **\`UPGRADE25\`** (**-25% OFF**) next time you come back for your big pack! 😘💋`).catch(() => {});
+        }
+
+        // 🔥 #5 Smart 1-Click Leftover-Calibrated Upsell
+        const upsellSent = await sendSmartLeftoverUpsellOffer(interaction.channel, interaction.user.id, state, upsellCandidate);
+
+        let responseMsg = (memoryStats.messages.checkout_complete_channel || "✅ **Sent to your DMs!** Enjoy, and thank you so much! 💛");
+        if (hasCustom) {
+            responseMsg += `\n📩 **Custom item noted!** We'll message you within 48 hours to take care of your custom request 💛`;
+        }
+        await interaction.channel.send(responseMsg).catch(() => {});
+
+        const closeDelayMs = upsellSent ? 120000 : 60000;
+        setTimeout(() => {
+            if (interaction.channel) {
+                channelStates.delete(interaction.channel.id);
+                interaction.channel.delete().catch(() => {});
+            }
+        }, closeDelayMs);
+    } catch (err) {
+        state.processing = false;
+        systemLog('ERROR', 'STORE', 'Checkout crashed: ' + err.message);
+        if (interaction.channel) {
+            interaction.channel.send("❌ **Oops, something hiccuped during checkout!** Your balance is safe — please tap **🎧 Need help** so we can take care of you right away 💛").catch(() => {});
+        }
+    }
 }
 
 // === [ANCHOR: CLOUD_SYNC_FUNCTIONS] ===
@@ -676,6 +1465,14 @@ function applySalesGrowthDefaults() {
         memoryStats.promo_codes["SEXY25"] = { discount: 25, limit: 9999, used: 0, createdAt: new Date().toLocaleDateString('en-US') };
         changed = true;
     }
+    if (!memoryStats.promo_codes["CRAVING30"]) {
+        memoryStats.promo_codes["CRAVING30"] = { discount: 30, limit: 5, used: 0, createdAt: new Date().toLocaleDateString('en-US') };
+        changed = true;
+    }
+    if (!memoryStats.promo_codes["UPGRADE25"]) {
+        memoryStats.promo_codes["UPGRADE25"] = { discount: 25, limit: 9999, used: 0, createdAt: new Date().toLocaleDateString('en-US') };
+        changed = true;
+    }
 
     if (changed) {
         systemLog('INFO', 'GROWTH', `Sales growth defaults applied (archived dead items, bundles, upsells, mystery tiers, referral fix${downgraded ? `, ${downgraded} promos downgraded to 30%` : ""}).`);
@@ -938,7 +1735,8 @@ function ensureMemoryInitialized() {
                 key_help: "🔑 **Where to find your code:**\n1. Open your order (e.g. on Eneba).\n2. Tap **Show key / Reveal code**.\n3. Copy that code and send it right here!\n\n*(Don't send the `O-...` order number — just the code itself 😊 Stuck? Tap **🎧 Need help**!)*",
                 order_number_hint: "Oops, `{code}` is your order number, not the code itself! 😊\nOpen your order → tap **Show key / Reveal code** → copy that code and send it here 💛",
                 promo_needs_voucher: "🎟️ Nice! Your **-{discount}%** promo (`{code}`) is saved 🎉\nNow send your **Rewarble code** here and the discount will apply automatically 💛",
-                shop_ticket_boost: "Hey {user}… don't leave me waiting in here all alone 😘🔥\n\nI slipped a private little treat into your room just for right now:\n💋 Code **{promo}** gives you **-{discount}% OFF** everything — my **📸 Photo Pack (£10 → £7.50)**, **🔥 {featured}**, or a naughty **🎁 Mystery Box**!\n\nJust drop your **Rewarble code** right here (your **-{discount}%** is already unlocked for you!) and I'll send everything straight to your DMs in seconds 💛✨"
+                shop_ticket_boost: "Hey {user}… don't leave me waiting in here all alone 😘🔥\n\nI slipped a private little treat into your room just for right now:\n💋 Code **{promo}** gives you **-{discount}% OFF** everything — my **📸 Photo Pack (£10 → £7.50)**, **🔥 {featured}**, or a naughty **🎁 Mystery Box**!\n\nJust drop your **Rewarble code** right here (your **-{discount}%** is already unlocked for you!) and I'll send everything straight to your DMs in seconds 💛✨",
+                late_night_drop: "🌙 **Still awake?** I couldn't sleep either… 😘🔥\n\nFirst **{spots} guys** to claim a private room tonight unlock **-{discount}% OFF** everything — including **{product}** (**£{orig_price} → £{price}**)!\n\n💋 Code **{promo}** is unlocked automatically when you tap **Claim My Spot** below — 100% private, instant DM delivery 🤫✨"
             };
             if (!memoryStats.messages) memoryStats.messages = { ...defaultMessages };
             else {
@@ -1386,6 +2184,7 @@ function ensureMemoryInitialized() {
             if (!memoryStats.growth.vipOffersSent) memoryStats.growth.vipOffersSent = {};
             if (!memoryStats.growth.lastPurchaseAt) memoryStats.growth.lastPurchaseAt = {};
             ensureTicketBoostStats();
+            ensureLateNightDropConfig();
             if (!memoryStats.mystery_box || typeof memoryStats.mystery_box !== "object") memoryStats.mystery_box = { enabled: true, price: 15, tiers: [] };
             // One-time sales growth migration (idempotent)
             try { applySalesGrowthDefaults(); } catch (e) { systemLog('WARN', 'GROWTH', 'Growth migration skipped: ' + e.message); }
@@ -1516,6 +2315,7 @@ function validateAndSanitizeSchema(data) {
     if (!Array.isArray(sanitized.growth.winbacks)) sanitized.growth.winbacks = [];
     if (!sanitized.growth.vipOffersSent || typeof sanitized.growth.vipOffersSent !== 'object') sanitized.growth.vipOffersSent = {};
     if (!sanitized.growth.lastPurchaseAt || typeof sanitized.growth.lastPurchaseAt !== 'object') sanitized.growth.lastPurchaseAt = {};
+    if (!sanitized.growth.dirtyUpgradesUsed || typeof sanitized.growth.dirtyUpgradesUsed !== 'object') sanitized.growth.dirtyUpgradesUsed = {};
     if (!sanitized.growth.ticketBoost || typeof sanitized.growth.ticketBoost !== 'object') {
         sanitized.growth.ticketBoost = { campaigns: 0, messagesSent: 0, uniqueBuyers: 0, conversions: 0, revenueGenerated: 0, lastCampaignAt: 0, lastCampaignSent: 0, users: {}, channels: {}, daily: {}, recentConversions: [] };
     }
@@ -1523,6 +2323,17 @@ function validateAndSanitizeSchema(data) {
     if (!sanitized.growth.ticketBoost.channels || typeof sanitized.growth.ticketBoost.channels !== 'object') sanitized.growth.ticketBoost.channels = {};
     if (!sanitized.growth.ticketBoost.daily || typeof sanitized.growth.ticketBoost.daily !== 'object') sanitized.growth.ticketBoost.daily = {};
     if (!Array.isArray(sanitized.growth.ticketBoost.recentConversions)) sanitized.growth.ticketBoost.recentConversions = [];
+    if (!sanitized.growth.lateNightDrop || typeof sanitized.growth.lateNightDrop !== 'object') {
+        sanitized.growth.lateNightDrop = {
+            autoEnabled: true, days: ['Thu', 'Fri', 'Sat', 'Sun', 'Mon'], hour: 23, minute: 0, spots: 5, discount: 30, durationMinutes: 45,
+            promoCode: 'CRAVING30', productId: '', channelId: '', lastAutoRunKey: '', activeDrop: null,
+            stats: { dropsLaunched: 0, spotsClaimed: 0, buyersConverted: 0, revenueGenerated: 0 }
+        };
+    }
+    if (!Array.isArray(sanitized.growth.lateNightDrop.days)) sanitized.growth.lateNightDrop.days = ['Thu', 'Fri', 'Sat', 'Sun', 'Mon'];
+    if (!sanitized.growth.lateNightDrop.stats || typeof sanitized.growth.lateNightDrop.stats !== 'object') {
+        sanitized.growth.lateNightDrop.stats = { dropsLaunched: 0, spotsClaimed: 0, buyersConverted: 0, revenueGenerated: 0 };
+    }
     if (!sanitized.mystery_box || typeof sanitized.mystery_box !== 'object') sanitized.mystery_box = { enabled: true, price: 15, tiers: [] };
     
     return sanitized;
@@ -1664,6 +2475,28 @@ async function runGrowthJobs() {
                         await shopChan.send({ embeds: [embed] }).catch(() => {});
                         trackFunnel('drop_announced', {});
                         systemLog('INFO', 'GROWTH', `Peak drop announced: ${featured[1].name} with code ${slot.promo}`);
+                    }
+                }
+            }
+
+            // 3b) 🌙 Recurring Late-Night Craving Drops + Live Expiration Cleanup
+            const lnd = ensureLateNightDropConfig();
+            if (lnd.activeDrop && !lnd.activeDrop.ended && now >= (lnd.activeDrop.expiresAt || 0)) {
+                lnd.activeDrop.ended = true;
+                await refreshLateNightDropMessage(true).catch(() => {});
+            }
+            if (lnd.autoEnabled && Array.isArray(lnd.days) && lnd.days.includes(weekday)) {
+                const curTotalMins = hour * 60 + minute;
+                const targetTotalMins = (lnd.hour || 23) * 60 + (lnd.minute || 0);
+                // 12-minute trigger window (runGrowthEngine runs every 5m)
+                const diffMins = curTotalMins - targetTotalMins;
+                if (diffMins >= 0 && diffMins < 12) {
+                    const autoKey = `${getParisDateStr()}-${lnd.hour}:${lnd.minute}`;
+                    if (lnd.lastAutoRunKey !== autoKey) {
+                        lnd.lastAutoRunKey = autoKey;
+                        await launchLateNightDrop({ isAuto: true }).catch(err => {
+                            systemLog('WARN', 'GROWTH', `Auto Late-Night Craving Drop failed: ${err.message}`);
+                        });
                     }
                 }
             }
@@ -1894,13 +2727,15 @@ function buildAiAnalyticsExport() {
     L.push('');
     const funnelTotal = (st.funnel && st.funnel.total) || {};
     const funnelReasons = (st.funnel && st.funnel.failedReasons) || {};
-    const funnelSteps = ['ticket_opened', 'code_attempted', 'code_validated', 'code_failed', 'menu_shown', 'product_selected', 'checkout_completed', 'delivered', 'upsell_offered', 'upsell_accepted', 'review_submitted', 'ticket_reminded', 'winback_sent', 'ticket_boost_sent', 'ticket_boost_converted', 'vip_offer_sent', 'drop_announced'];
+    const funnelSteps = ['ticket_opened', 'code_attempted', 'code_validated', 'code_failed', 'menu_shown', 'product_selected', 'full_balance_1click', 'dirty_upgrade_offered', 'dirty_upgrade_accepted', 'checkout_completed', 'delivered', 'upsell_offered', 'upsell_accepted', 'review_submitted', 'ticket_reminded', 'winback_sent', 'ticket_boost_sent', 'ticket_boost_converted', 'late_night_drop_launched', 'late_night_drop_claimed', 'late_night_drop_converted', 'vip_offer_sent', 'drop_announced'];
     table(['Étape', 'Total'], funnelSteps.map(s => [s, num(funnelTotal[s])]));
     L.push('Raisons d\'échec de code : ' + (Object.keys(funnelReasons).length ? Object.entries(funnelReasons).map(([k, v]) => k + ' = ' + v).join(', ') : '—') + '.');
     L.push('');
     const tbExp = (st.growth && st.growth.ticketBoost) || {};
     const tbReached = Object.keys(tbExp.users || {}).length;
     L.push('Relances tickets shop (Boost) : ' + num(tbExp.campaigns) + ' campagne(s), ' + num(tbExp.messagesSent) + ' message(s) envoyés (' + tbReached + ' clients touchés) → **' + num(tbExp.uniqueBuyers) + ' acheteurs uniques** (' + num(tbExp.conversions) + ' commandes, ' + gbp(num(tbExp.revenueGenerated)) + ').');
+    const lndExp = ((st.growth && st.growth.lateNightDrop) || {}).stats || {};
+    L.push('Late-Night Craving Drops : ' + num(lndExp.dropsLaunched) + ' drop(s), ' + num(lndExp.spotsClaimed) + ' place(s) réclamées → **' + num(lndExp.buyersConverted) + ' acheteurs** (' + gbp(num(lndExp.revenueGenerated)) + ').');
     L.push('');
     L.push('## 10. Avis clients');
     L.push('');
@@ -2793,6 +3628,19 @@ async function sendShopSetup(channel, templateOverride = null) {
         shopEmbed.addFields({ name: '═════════════════════════\n⚜️ ACQUISITION PROTOCOL:', value: 'I. Process payment via the secure links below.\nII. Select **Redeem Code** to validate.\nIII. Your assets will be instantly secured in your DMs.' });
         shopEmbed.setFooter({ text: 'The Reserve • Secure Delivery' });
     }
+    else if (template === 'seductive') {
+        shopEmbed.setColor('#ec4899')
+            .setTitle('💋 Private Velvet Room — Just For Your Eyes 🔥')
+            .setDescription('*100% private & discreet • Instant delivery straight to your DMs • Nobody sees what you unlock* 🤫✨\n\n━━━━━━━━━━━━━━━━━━━━━━');
+
+        for (const [catName, items] of Object.entries(groupedProducts)) {
+            if (!isFirst && items.length > 0) shopEmbed.addFields({ name: '\u200B', value: '\u200B' });
+            shopEmbed.addFields({ name: `💋 ${catName}`, value: '> ' + items.join('\n> '), inline: true });
+            isFirst = false;
+        }
+        shopEmbed.addFields({ name: '━━━━━━━━━━━━━━━━━━━━━━\n🔥 Unlock Yours in 60 Seconds:', value: '> **1.** Grab a voucher with any **💳 Buy** button below.\n> **2.** Tap **📩 Redeem Code** to open our private room.\n> **3.** Send your code & pick your treat — delivered privately to your **DMs** in seconds! 😘\n\n💛 *Need anything? Our team takes care of you privately — 100% guaranteed.*' });
+        shopEmbed.setFooter({ text: '💋 100% Private • Instant DM Delivery • Discreet & Safe' });
+    }
     else {
         // Classic — friendly, reassuring, conversion-focused
         shopEmbed.setColor('#10b981')
@@ -3052,26 +3900,166 @@ client.on('interactionCreate', async (interaction) => {
                 }
                 const price = state.pendingUpsell.price;
                 const leftover = state.leftoverBalance;
-                if (leftover !== Infinity && leftover < price) {
+                if (leftover !== Infinity && leftover < price - 0.005) {
                     return interaction.reply({ content: `❌ Your remaining balance (£${(leftover || 0).toFixed(2)}) is not enough for this item (£${price.toFixed(2)}). Please open a new ticket with a new voucher. 💛`, ephemeral: true }).catch(() => {});
                 }
-                await interaction.deferUpdate().catch(() => {});
+                await interaction.update({ content: `🔥 **Unlocking ${product.name} (£${price.toFixed(2)})…** Sending straight to your DMs! 💋`, components: [] }).catch(async () => {
+                    await interaction.deferUpdate().catch(() => {});
+                });
                 state.pendingUpsell = null;
-                if (leftover !== Infinity) state.leftoverBalance = Math.max(0, leftover - price);
+                state.upsellsTaken = (state.upsellsTaken || 0) + 1;
+                if (!Array.isArray(state.purchasedIds)) state.purchasedIds = [...(state.cart || [])];
+                state.purchasedIds.push(upsellId);
+                if (leftover !== Infinity) state.leftoverBalance = Math.max(0, Math.round((leftover - price) * 100) / 100);
                 logStat('revenue', price, { username: interaction.user.username, userId: interaction.user.id, productId: upsellId, productName: product.name });
                 recordTicketBoostPurchase({ userId: interaction.user.id, username: interaction.user.username, channelId: interaction.channel ? interaction.channel.id : null, amount: price, itemSummary: product.name, isUpsell: true });
+                recordLateNightDropConversion({ userId: interaction.user.id, promoName: state.promo ? state.promo.name : null, amount: price });
                 trackFunnel('upsell_accepted', { userId: interaction.user.id });
-                trackFunnel('delivered', { userId: interaction.user.id });
-                try {
-                    const embed = buildDeliveryEmbed(product.name, product.link);
-                    const row = new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId(`review_${upsellId}`).setLabel('⭐ Leave a Review').setStyle(ButtonStyle.Secondary));
-                    await interaction.user.send({ embeds: [embed], components: [row] }).catch(() => {});
-                    await interaction.channel.send(`✅ **${product.name}** added and delivered to your DMs! Thank you so much! 💛`).catch(() => {});
-                } catch (e) {
-                    await interaction.channel.send(`✅ **${product.name}** added! We could not DM you — please open your DMs and reply here so we can send it right away. 💛`).catch(() => {});
+                const deliveredOk = await deliverProductToUser(interaction.user, interaction.channel, upsellId, product);
+                if (deliveredOk) {
+                    trackFunnel('delivered', { userId: interaction.user.id });
+                    await interaction.channel.send(`✅ **${product.name}** unlocked and delivered privately to your DMs! Enjoy 😘💛`).catch(() => {});
                 }
+                // If customer still has >= £2 left and took only 1 upsell so far, offer one final calibrated treat!
+                await sendSmartLeftoverUpsellOffer(interaction.channel, interaction.user.id, state, null);
                 syncCloud();
                 return;
+            }
+
+            // --- ⚡ #4 1-CLICK "SPEND YOUR FULL BALANCE" ---
+            if (interaction.customId === 'quick_full_balance') {
+                const state = interaction.channel ? channelStates.get(interaction.channel.id) : null;
+                if (!state || state.validated || state.processing) {
+                    return interaction.reply({ content: "❌ Order already completed or in progress! 💛", ephemeral: true }).catch(() => {});
+                }
+                const comboIds = Array.isArray(state.recommendedComboIds) && state.recommendedComboIds.length ? state.recommendedComboIds : null;
+                if (!comboIds) {
+                    return interaction.reply({ content: "💡 Pick your items directly in the menu above! 💛", ephemeral: true }).catch(() => {});
+                }
+                state.processing = true;
+                trackFunnel('product_selected', { userId: interaction.user.id });
+                trackFunnel('full_balance_1click', { userId: interaction.user.id });
+                await executeTicketCheckout(interaction, state, comboIds, { mode: 'quick_full_balance' });
+                return;
+            }
+
+            // --- 💋 #6 "DIRTY LITTLE UPGRADE" BUTTONS ---
+            if (interaction.customId === 'dirty_upgrade_accept') {
+                const state = interaction.channel ? channelStates.get(interaction.channel.id) : null;
+                if (!state || state.validated || state.processing || !state.pendingDirtyUpgrade || !Array.isArray(state.pendingDirtyUpgrade.cartIds)) {
+                    return interaction.reply({ content: "❌ This one-time offer is no longer active — please pick from the menu above! 💛", ephemeral: true }).catch(() => {});
+                }
+                state.processing = true;
+                trackFunnel('dirty_upgrade_accepted', { userId: interaction.user.id });
+                await executeTicketCheckout(interaction, state, state.pendingDirtyUpgrade.cartIds, { mode: 'dirty_courtesy' });
+                return;
+            }
+            if (interaction.customId === 'dirty_upgrade_alt') {
+                const state = interaction.channel ? channelStates.get(interaction.channel.id) : null;
+                if (!state || state.validated || state.processing || !state.pendingDirtyUpgrade || !Array.isArray(state.pendingDirtyUpgrade.altIds)) {
+                    return interaction.reply({ content: "❌ This offer is no longer active — please pick from the menu above! 💛", ephemeral: true }).catch(() => {});
+                }
+                state.processing = true;
+                trackFunnel('dirty_upgrade_accepted', { userId: interaction.user.id });
+                await executeTicketCheckout(interaction, state, state.pendingDirtyUpgrade.altIds, { mode: 'dirty_alt', giftUpgradeCode: true });
+                return;
+            }
+
+            // --- 🌙 #7 LATE-NIGHT CRAVING DROP: CLAIM SPOT ---
+            if (interaction.customId === 'claim_craving_drop') {
+                if (processedInteractions.has(interaction.id)) return;
+                processedInteractions.add(interaction.id);
+                setTimeout(() => processedInteractions.delete(interaction.id), 60000);
+
+                const lnd = ensureLateNightDropConfig();
+                const ad = lnd.activeDrop;
+                const now = Date.now();
+                if (!ad || ad.ended || now >= (ad.expiresAt || 0) || (ad.claimedSpots || 0) >= (ad.totalSpots || 5)) {
+                    if (ad && !ad.ended) {
+                        ad.ended = true;
+                        refreshLateNightDropMessage(true).catch(() => {});
+                    }
+                    return interaction.reply({
+                        content: "🌙 **Aw, all spots for tonight's flash drop were just snatched up!** 😘\nYou can still open a private room anytime via **📩 Redeem Code** — or watch out for tomorrow night's drop! 💛",
+                        ephemeral: true
+                    }).catch(() => {});
+                }
+
+                await interaction.deferReply({ ephemeral: true }).catch(() => {});
+
+                // Reserve spot for this user (idempotent per user)
+                if (!Array.isArray(ad.claimedUserIds)) ad.claimedUserIds = [];
+                const alreadyClaimed = ad.claimedUserIds.includes(interaction.user.id);
+                if (!alreadyClaimed) {
+                    ad.claimedUserIds.push(interaction.user.id);
+                    ad.claimedSpots = Math.min(ad.totalSpots, (ad.claimedSpots || 0) + 1);
+                    lnd.stats.spotsClaimed = (lnd.stats.spotsClaimed || 0) + 1;
+                    if (ad.claimedSpots >= ad.totalSpots) ad.ended = true;
+                    trackFunnel('late_night_drop_claimed', { userId: interaction.user.id });
+                    refreshLateNightDropMessage(ad.claimedSpots >= ad.totalSpots).catch(() => {});
+                    syncCloud();
+                }
+                const spotNum = ad.claimedUserIds.indexOf(interaction.user.id) + 1;
+
+                // Open or locate private shop-* room and pre-unlock CRAVING promo
+                const rawName = interaction.user.username.toLowerCase().replace(/[^a-z0-9]/g, '');
+                const sanitizedName = rawName.length > 0 ? rawName : interaction.user.id;
+                let targetChan = interaction.guild.channels.cache.find(c => c.name === `shop-${sanitizedName}`);
+                let createdNew = false;
+
+                if (!targetChan) {
+                    const channelOpts = {
+                        name: `shop-${sanitizedName}`,
+                        type: ChannelType.GuildText,
+                        permissionOverwrites: [
+                            { id: interaction.guild.id, deny: ['ViewChannel'], type: 0 },
+                            { id: interaction.user.id, allow: ['ViewChannel', 'SendMessages', 'ReadMessageHistory'], type: 1 },
+                            { id: client.user.id, allow: ['ViewChannel', 'SendMessages', 'ManageChannels'], type: 1 }
+                        ]
+                    };
+                    targetChan = await nxCreateTicketChannel(interaction.guild, channelOpts, CATEGORY_CUSTOMER_ID, '🛒 CUSTOMER').catch(() => null);
+                    if (targetChan) {
+                        createdNew = true;
+                        if (!memoryStats.analytics) memoryStats.analytics = { tickets_opened: 0, hourly_sales: Array(24).fill(0) };
+                        memoryStats.analytics.tickets_opened = (memoryStats.analytics.tickets_opened || 0) + 1;
+                        trackFunnel('ticket_opened', { userId: interaction.user.id });
+                        addActivity('ticket', `🌙 Late-Night Drop spot #${spotNum}/${ad.totalSpots} claimed by ${interaction.user.username}`);
+                    }
+                }
+
+                if (!targetChan) {
+                    return interaction.editReply({ content: "❌ Could not open your private room — please tap **📩 Redeem Code** and use code **`" + ad.promoCode + "`**! 💛" }).catch(() => {});
+                }
+
+                let st = channelStates.get(targetChan.id);
+                if (!st) {
+                    st = { validated: false, processing: false, promo: null, redeemed: false, cart: [], cartItems: [], cartTotal: 0, balance: 0, openedAt: now, userId: interaction.user.id, username: interaction.user.username };
+                    channelStates.set(targetChan.id, st);
+                }
+                if (st.balance > 0 && st.balance !== Infinity) {
+                    if (!st.promo || (st.promo.discount || 0) < ad.discount) st.promo = { name: ad.promoCode, discount: ad.discount };
+                } else {
+                    st.pendingPromo = { name: ad.promoCode, discount: ad.discount };
+                }
+
+                if (createdNew || !alreadyClaimed) {
+                    const hasBuyLinks = Object.values(memoryStats.buy_links || {}).some(l => l && l.url);
+                    const btnRow = new ActionRowBuilder();
+                    if (hasBuyLinks) btnRow.addComponents(new ButtonBuilder().setCustomId('need_a_code').setLabel('💳 Need a code?').setStyle(ButtonStyle.Success));
+                    btnRow.addComponents(
+                        new ButtonBuilder().setCustomId('help_find_key').setLabel("🔑 Where's my code?").setStyle(ButtonStyle.Primary),
+                        new ButtonBuilder().setCustomId('open_support_ticket').setLabel('🎧 Need help').setStyle(ButtonStyle.Secondary),
+                        new ButtonBuilder().setCustomId('request_close_ticket').setLabel('🔒 Close').setStyle(ButtonStyle.Danger)
+                    );
+                    await targetChan.send({
+                        content: `🌙 **Spot #${spotNum}/${ad.totalSpots} Reserved, <@${interaction.user.id}>!** 😘🔥\n\nYour **-${ad.discount}% Late-Night Craving treat (\`${ad.promoCode}\`)** is already unlocked in this private room — including **${ad.productName}** for **£${ad.dropPrice.toFixed(2)}** *(instead of £${ad.origPrice})*!\n\nJust drop your **Rewarble code** right here and I'll send everything privately to your DMs in seconds 💋✨`,
+                        components: [btnRow]
+                    }).catch(() => {});
+                }
+
+                return interaction.editReply({
+                    content: `💋 **Spot #${spotNum}/${ad.totalSpots} is yours!** Come inside your private room right here: <#${targetChan.id}> — your **-${ad.discount}%** discount is already unlocked! 🔥`
+                }).catch(() => {});
             }
 
             if (interaction.customId === 'get_referral_link') {
@@ -3329,239 +4317,7 @@ client.on('interactionCreate', async (interaction) => {
 
             state.processing = true;
             trackFunnel('product_selected', { userId: interaction.user.id });
-
-            try {
-                let total = 0;
-                let cartList = "";
-                let hasCustom = false;
-                state.cartItems = [];
-
-                state.cart = interaction.values;
-
-                for (const selected of state.cart) {
-                    let product = memoryStats.products[selected];
-
-                    if (selected === 'mystery_box' && memoryStats.mystery_box && memoryStats.mystery_box.enabled) {
-                        product = {
-                            name: "🎁 Mystery Box",
-                            price: memoryStats.mystery_box.price || 15,
-                            category: "MYSTERY"
-                        };
-                    }
-                    if (!product) continue;
-                    if (isArchivedProduct(product)) continue;
-
-                    if (product.price === "Custom") {
-                        hasCustom = true;
-                        cartList += `- ${product.name} (Custom Request)\n`;
-                        state.cartItems.push({ id: selected, name: product.name, price: 0, isCustom: true });
-                    } else {
-                        let price = parseFloat(product.price);
-
-                        let isVIPPurchase = selected === "VIP" || (product.category && product.category.includes("SUBSCRIPTION"));
-                        let appliedDiscount = 0;
-                        if (!isVIPPurchase && memoryStats.subscriptions && memoryStats.subscriptions[interaction.user.id]) {
-                            appliedDiscount = 20;
-                        }
-                        if (state.promo && !isVIPPurchase) {
-                            appliedDiscount = Math.max(appliedDiscount, state.promo.discount);
-                        }
-
-                        if (appliedDiscount > 0) price = Math.max(0, price - (price * appliedDiscount / 100));
-
-                        total += price;
-                        cartList += `- ${product.name} (£${price.toFixed(2)})` + (appliedDiscount > 0 ? ' *(Discount applied)*' : '') + `\n`;
-                        state.cartItems.push({ id: selected, name: product.name, price: Math.round(price * 100) / 100, isVIP: !!isVIPPurchase });
-                    }
-                }
-
-                state.cartTotal = Math.round(total * 100) / 100;
-                
-                if (state.balance === undefined) {
-                    state.processing = false;
-                    return await interaction.reply({ content: `💡 **Almost there!** Please paste your Rewarble voucher key in the chat first so we can credit your balance. 💛`, ephemeral: true }).catch(() => {});
-                }
-
-                if (state.balance < state.cartTotal) {
-                    state.processing = false;
-                    return await interaction.reply({ content: `💛 **Quick heads-up:** your selected items total **£${state.cartTotal.toFixed(2)}**, while your available voucher balance is **£${state.balance.toFixed(2)}**.\n👉 Simply uncheck an item in the menu above so the total fits your balance — your balance is completely safe! ✨`, ephemeral: true }).catch(() => {});
-                }
-
-                state.validated = true;
-                state.redeemed = true;
-                if (state.promo && memoryStats.promo_codes[state.promo.name]) {
-                    memoryStats.promo_codes[state.promo.name].used++;
-                }
-                trackFunnel('checkout_completed', { userId: interaction.user.id });
-
-                await interaction.update({ content: `📦 **Processing your order... The menu has been locked.**\n\n${cartList}\n💰 **Total paid: £${state.cartTotal.toFixed(2)}**\n\n💛 Thank you! Your items are on their way to your DMs.`, components: [] }).catch(() => {});
-
-                const priceById = {};
-                for (const item of (state.cartItems || [])) priceById[item.id] = item.price;
-                const leftoverBalance = (state.balance === Infinity) ? Infinity : Math.max(0, (state.balance || 0) - state.cartTotal);
-                state.leftoverBalance = leftoverBalance;
-                let upsellCandidate = null;
-
-                for(const selected of state.cart) {
-                    let product = null;
-                    let isMysteryBox = false;
-                    let dropTier = null;
-                    let resolvedId = selected;
-
-                    if (selected === 'mystery_box' && memoryStats.mystery_box && memoryStats.mystery_box.enabled) {
-                        isMysteryBox = true;
-                        const roll = Math.random() * 100;
-                        let accumulated = 0;
-                        for (const tier of memoryStats.mystery_box.tiers || []) {
-                            accumulated += parseFloat(tier.chance);
-                            if (roll <= accumulated) {
-                                dropTier = tier;
-                                break;
-                            }
-                        }
-
-                        if (dropTier && memoryStats.products[dropTier.productId]) {
-                            product = memoryStats.products[dropTier.productId];
-                            resolvedId = dropTier.productId;
-                            await interaction.channel.send(`🎉 **MYSTERY BOX OPENED!**\nYou unboxed: **${product.name}** (${dropTier.tierName} Tier)!`).catch(()=>{});
-
-                            if (dropTier.announce) {
-                                try {
-                                    const shopChan = await client.channels.fetch(SHOP_CHANNEL_ID).catch(() => null);
-                                    if (shopChan) {
-                                        const embed = new EmbedBuilder()
-                                            .setColor('#ff9f0a')
-                                            .setTitle('🎲 MYSTERY BOX DROP!')
-                                            .setDescription(`<@${interaction.user.id}> just unboxed a **${dropTier.tierName}** item: **${product.name}**! 🔥\n\nGet yours now in the shop — instant delivery!`);
-                                        await shopChan.send({ embeds: [embed] }).catch(()=>{});
-                                    }
-                                } catch(e) {}
-                            }
-                        } else {
-                            product = Object.values(memoryStats.products || {}).find(p => p && !p.archived && !p.isBundle) || null;
-                            if (product) await interaction.channel.send(`🎉 **MYSTERY BOX OPENED!**\nYou unboxed: **${product.name}**!`).catch(()=>{});
-                        }
-                    } else {
-                        product = memoryStats.products[selected];
-                    }
-
-                    if(!product) continue;
-
-                    if (product.price === "Custom") {
-                        logStat('custom_request', 0, { username: interaction.user.username, userId: interaction.user.id, productName: product.name });
-                        continue;
-                    }
-
-                    if (product.stock && product.stock !== "∞") {
-                        let s = parseInt(product.stock);
-                        if (!isNaN(s) && s > 0 && memoryStats.products[selected]) memoryStats.products[selected].stock = (s - 1).toString();
-                    }
-
-                    const paidPrice = (priceById[selected] !== undefined) ? priceById[selected] : parseFloat(product.price) || 0;
-                    const isVIPPurchase = selected === "VIP" || (product.category && product.category.includes("SUBSCRIPTION"));
-
-                    // Record the real sale with correct product attribution (fixes "?" / undefined)
-                    logStat('revenue', paidPrice, { username: interaction.user.username, userId: interaction.user.id, productId: resolvedId, productName: isMysteryBox ? `🎁 Mystery Box — ${product.name}` : product.name });
-
-                    if (isVIPPurchase) {
-                        const now = Date.now();
-                        const thirtyDays = 30 * 24 * 60 * 60 * 1000;
-                        if (!memoryStats.subscriptions) memoryStats.subscriptions = {};
-                        if (memoryStats.subscriptions[interaction.user.id]) {
-                            memoryStats.subscriptions[interaction.user.id].expiresAt += thirtyDays;
-                            memoryStats.subscriptions[interaction.user.id].notified = false;
-                        } else {
-                            memoryStats.subscriptions[interaction.user.id] = { username: interaction.user.username, expiresAt: now + thirtyDays, notified: false };
-                        }
-                        try {
-                            const member = await interaction.guild.members.fetch(interaction.user.id);
-                            await member.roles.add(VIP_ROLE_ID).catch(()=>{});
-                            const reviewRowVIP = new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId(`review_${selected}`).setLabel('⭐ Leave a Review').setStyle(ButtonStyle.Secondary));
-                            await interaction.user.send({ content: memoryStats.messages.vip_welcome, components: [reviewRowVIP] }).catch(()=>{});
-                            trackFunnel('delivered', { userId: interaction.user.id });
-                        } catch(e) {}
-                    } else {
-                        // Bundle: deliver each component link
-                        const deliverables = [];
-                        if (product.isBundle) {
-                            const ids = resolveBundleIds(product);
-                            if (ids.length) {
-                                for (const bid of ids) {
-                                    const bp = memoryStats.products[bid];
-                                    if (bp && bp.link) deliverables.push({ name: bp.name, link: bp.link });
-                                }
-                            }
-                            if (!deliverables.length && product.link) deliverables.push({ name: product.name, link: product.link });
-                        } else {
-                            deliverables.push({ name: product.name, link: product.link });
-                        }
-                        let deliveredOk = false;
-                        for (const d of deliverables) {
-                            const successEmbed = buildDeliveryEmbed(d.name, d.link);
-                            const reviewRow = new ActionRowBuilder().addComponents(
-                                new ButtonBuilder().setCustomId(`review_${selected}`).setLabel('⭐ Leave a Review').setStyle(ButtonStyle.Secondary)
-                            );
-                            try {
-                                await interaction.user.send({ embeds: [successEmbed], components: [reviewRow] });
-                                deliveredOk = true;
-                            } catch(e) {
-                                await interaction.channel.send((memoryStats.messages.checkout_failed_dm || '').replace('{product}', d.name)).catch(()=>{});
-                            }
-                        }
-                        if (deliveredOk) trackFunnel('delivered', { userId: interaction.user.id });
-                        // Remember first upsell opportunity for post-purchase offer
-                        if (!upsellCandidate && product.upsellId && memoryStats.products[product.upsellId] && !state.cart.includes(product.upsellId)) {
-                            upsellCandidate = { id: product.upsellId, product: memoryStats.products[product.upsellId], discount: parseInt(product.upsellDiscount || 20, 10) || 20 };
-                        }
-                    }
-                }
-                const paidItemsSummary = (state.cartItems || []).filter(i => !i.isCustom).map(i => i.name).join(', ');
-                if ((state.cartItems || []).some(i => !i.isCustom)) {
-                    recordTicketBoostPurchase({
-                        userId: interaction.user.id,
-                        username: interaction.user.username,
-                        channelId: interaction.channel ? interaction.channel.id : null,
-                        amount: state.cartTotal,
-                        itemSummary: paidItemsSummary || 'Shop Order',
-                        isUpsell: false
-                    });
-                }
-                syncCloud();
-
-                // 1-click post-purchase upsell using remaining voucher balance
-                if (upsellCandidate && leftoverBalance !== 0) {
-                    try {
-                        const upPriceRaw = parseFloat(upsellCandidate.product.price) || 0;
-                        const upPrice = Math.max(0, upPriceRaw - (upPriceRaw * upsellCandidate.discount / 100));
-                        const canAfford = (leftoverBalance === Infinity) || (leftoverBalance >= upPrice);
-                        if (canAfford && upPrice > 0) {
-                            const tpl = (memoryStats.messages && memoryStats.messages.upsell_offer) || "🔥 **One more thing!** You may also love **{upsell}** — get it now with **-{discount}%** using your remaining balance. 💛";
-                            const upsellRow = new ActionRowBuilder().addComponents(
-                                new ButtonBuilder().setCustomId(`upsell_buy_${upsellCandidate.id}`).setLabel(`🔥 Add ${upsellCandidate.product.name} (£${upPrice.toFixed(2)})`).setStyle(ButtonStyle.Success),
-                                new ButtonBuilder().setCustomId('upsell_skip').setLabel('No thanks 💛').setStyle(ButtonStyle.Secondary)
-                            );
-                            await interaction.channel.send({ content: tpl.replace('{user}', '<@' + interaction.user.id + '>').replace('{product}', (state.cartItems[0] ? state.cartItems[0].name : 'your order')).replace('{upsell}', upsellCandidate.product.name).replace('{discount}', String(upsellCandidate.discount)), components: [upsellRow] }).catch(() => {});
-                            state.pendingUpsell = { id: upsellCandidate.id, price: Math.round(upPrice * 100) / 100, discount: upsellCandidate.discount };
-                            trackFunnel('upsell_offered', { userId: interaction.user.id });
-                        }
-                    } catch (e) {}
-                }
-
-                let responseMsg = (memoryStats.messages.checkout_complete_channel || "✅ **Products delivered to your DMs!** Thank you! 💛");
-                if (hasCustom) {
-                    responseMsg += `\n📩 **Custom item detected.** Our team will contact you within 48 hours to review your request. 💛`;
-                }
-                await interaction.channel.send(responseMsg).catch(()=>{});
-
-                setTimeout(() => { channelStates.delete(interaction.channel.id); interaction.channel.delete().catch(()=>{}); }, 60000);
-
-            } catch (err) {
-                state.processing = false;
-                systemLog('ERROR', 'STORE', 'Checkout crashed: ' + err.message);
-                if (interaction.channel) {
-                    interaction.channel.send("❌ **Critical Error during checkout:** An error occurred, please contact support.").catch(()=>{});
-                }
-            }
+            await executeTicketCheckout(interaction, state, interaction.values, { mode: 'normal' });
         }} catch (globalError) {
         systemLog('ERROR', 'INTERACTION', `Failed processing interaction: ${globalError.message}`);
     }
@@ -3669,7 +4425,7 @@ client.on('messageCreate', async (message) => {
                 channelStates.set(message.channel.id, state);
             }
             if (state.validated || state.processing) return;
-            // 🎟️ Code promo collé APRÈS le code Rewarble : on l'applique au panier
+            // 🎟️ Code promo collé APRÈS le code Rewarble : on l'applique au panier et rafraîchit le menu intelligent
             {
                 const promoKey = message.content.trim().toUpperCase();
                 const promoAfter = memoryStats.promo_codes && memoryStats.promo_codes[promoKey];
@@ -3678,11 +4434,21 @@ client.on('messageCreate', async (message) => {
                     state.promo = { name: promoKey, discount: parseFloat(promoAfter.discount) || 0 };
                     state.pendingPromo = null;
                     systemLog('INFO', 'VALIDATION', `Promo ${promoKey} (-${state.promo.discount}%) applied after voucher for ${message.author.username}`);
-                    return message.reply(`🎟️ **Promo code applied: -${state.promo.discount}%** on your items *(VIP pass excluded)*.\n💰 **Balance:** £${state.balance.toFixed(2)}\n\n🛒 Select your items in the menu above — the discount is applied automatically.`).catch(()=>{});
+                    const refreshed = buildSmartMenuPayload(state, message.author.id, `🎟️ **Promo \`${promoKey}\` unlocked (-${state.promo.discount}% OFF)!** 🎉 Your **£${state.balance.toFixed(2)}** balance now stretches even further.`);
+                    if (refreshed) return message.reply(refreshed).catch(()=>{});
+                    return message.reply(`🎟️ **Promo code applied: -${state.promo.discount}%** on your items *(VIP pass excluded)*.\n💰 **Balance:** £${state.balance.toFixed(2)}`).catch(()=>{});
                 }
             }
-            if (state.balance > 0 || state.promo) {
-                return message.reply(memoryStats.messages.already_validated || '✅ Your code is already validated! Please select your items from the menu.').catch(()=>{});
+            if (state.balance === Infinity) {
+                return message.reply(memoryStats.messages.already_validated || '✅ Your code is already active! Just pick what you want from the menu above 💛').catch(()=>{});
+            }
+            if (state.balance > 0) {
+                // Allow stacking a 2nd Rewarble voucher code if the message looks like a code; otherwise remind gently
+                const candidate = message.content.trim().toUpperCase().replace(/^[`"'*_\s]+|[`"'*_.!\s]+$/g, '');
+                const looksLikeVoucher = !candidate.includes(' ') && candidate.length >= 8 && candidate.length <= 40 && /[0-9]/.test(candidate) && /^[A-Z0-9-]+$/.test(candidate) && !/^#?O-[A-Z0-9]{5,12}$/.test(candidate);
+                if (!looksLikeVoucher && !TEST_VOUCHERS[candidate]) {
+                    return message.reply(`✅ You've got **£${state.balance.toFixed(2)}** ready! Pick your treats in the menu above — or send a **second Rewarble code** alone here if you want to top up your balance! 💛`).catch(()=>{});
+                }
             }
             
             // 🧾 Numéro de commande (ex : O-BYZ8BXA, #O-Y9WWF7O) collé à la place du serial key Rewarble
@@ -3910,45 +4676,22 @@ client.on('messageCreate', async (message) => {
                     if (pp && (pp.used || 0) < (pp.limit || 0)) pendingApplied = { name: state.pendingPromo.name, discount: parseFloat(pp.discount) || 0 };
                     state.pendingPromo = null;
                 }
-                state.balance = voucherValue;
-                state.promo = promoApplied || pendingApplied;
+                const prevBalance = (state.balance > 0 && state.balance !== Infinity) ? state.balance : 0;
+                const isStackedTopUp = prevBalance > 0 && voucherValue !== Infinity;
+                state.balance = voucherValue === Infinity ? Infinity : Math.round((prevBalance + voucherValue) * 100) / 100;
+                state.promo = promoApplied || pendingApplied || state.promo;
+                state.pendingDirtyUpgrade = null;
                 state.processing = false;
-                
-                const pmenu = new StringSelectMenuBuilder()
-                    .setCustomId('product_select')
-                    .setPlaceholder('🛒 Select the products you want to buy')
-                    .setMinValues(1);
-                    
-                let optCount = 0;
-                for (const id in (memoryStats.products || {})) {
-                    if (optCount >= 25) break;
-                    const p = memoryStats.products[id];
-                    if (isArchivedProduct(p)) continue;
-                    if (p.stock && p.stock !== "∞" && parseInt(p.stock) <= 0) continue;
-                    const labelName = p.featured ? `⭐ ${p.name}` : p.name;
-                    pmenu.addOptions(new StringSelectMenuOptionBuilder()
-                        .setLabel(String(labelName + (p.price === "Custom" ? " (Custom)" : " (£" + p.price + ")")).substring(0, 100))
-                        .setDescription(String(p.category || 'Item').substring(0, 100))
-                        .setValue(id));
-                    optCount++;
-                }
-                if (memoryStats.mystery_box && memoryStats.mystery_box.enabled && optCount < 25) {
-                    const mbPrice = memoryStats.mystery_box.price || 15;
-                    pmenu.addOptions(new StringSelectMenuOptionBuilder()
-                        .setLabel(`🎁 Mystery Box (£${mbPrice})`)
-                        .setDescription(`Feeling lucky? Win premium random drops!`)
-                        .setValue(`mystery_box`));
-                    optCount++;
-                }
-                if (optCount > 0) pmenu.setMaxValues(Math.min(optCount, 10));
 
-                if(optCount > 0) {
-                    const row = new ActionRowBuilder().addComponents(pmenu);
-                    let balText = promoApplied ? `${promoApplied.discount}% OFF` : `£${state.balance.toFixed(2)}` + (pendingApplied ? ` + **-${pendingApplied.discount}%** promo` : '');
-                    await message.reply({ content: `✅ **Code accepted!** 🎉 You've got **${balText}** ready to spend.\nPick what you want below and I'll send it straight to your DMs! 💛`, components: [row] }).catch(()=>{});
+                const headerTxt = isStackedTopUp
+                    ? `➕ **Top-up accepted (+£${voucherValue.toFixed(2)})!** 🔥 Your combined balance is now **£${state.balance.toFixed(2)}**${state.promo ? ` + **-${state.promo.discount}%** (${state.promo.name})` : ''}.`
+                    : null;
+                const menuPayload = buildSmartMenuPayload(state, message.author.id, headerTxt);
+                if (menuPayload) {
+                    await message.reply(menuPayload).catch(() => {});
                     trackFunnel('menu_shown', { userId: message.author.id });
                 } else {
-                    await message.reply({ content: `✅ **Code accepted!** We're restocking right now — don't worry, your balance is safe! 💛` }).catch(()=>{});
+                    await message.reply({ content: `✅ **Code accepted!** We're restocking right now — don't worry, your balance is safe! 💛` }).catch(() => {});
                 }
 
             } catch (e) { 
@@ -5864,6 +6607,57 @@ const server = http.createServer(async (req, res) => {
                     res.writeHead(200, { 'Content-Type': 'application/json' });
                     return res.end(JSON.stringify({ success: true, started: true, total: targets.length }));
                 }
+                    // 🌙 [API_ACTION: save_late_night_drop_config] - Sauvegarde la configuration récurrente des Late-Night Craving Drops
+                else if (data.action === 'save_late_night_drop_config') {
+                    const lnd = ensureLateNightDropConfig();
+                    const cfg = data.config || {};
+                    if (typeof cfg.autoEnabled === 'boolean') lnd.autoEnabled = cfg.autoEnabled;
+                    if (Array.isArray(cfg.days)) {
+                        const validDays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+                        lnd.days = cfg.days.filter(d => validDays.includes(d));
+                    }
+                    if (cfg.hour !== undefined) lnd.hour = Math.min(23, Math.max(0, parseInt(cfg.hour, 10) || 0));
+                    if (cfg.minute !== undefined) lnd.minute = Math.min(59, Math.max(0, parseInt(cfg.minute, 10) || 0));
+                    if (cfg.spots !== undefined) lnd.spots = Math.min(50, Math.max(1, parseInt(cfg.spots, 10) || 5));
+                    if (cfg.discount !== undefined) lnd.discount = Math.min(80, Math.max(5, parseInt(cfg.discount, 10) || 30));
+                    if (cfg.durationMinutes !== undefined) lnd.durationMinutes = Math.min(360, Math.max(10, parseInt(cfg.durationMinutes, 10) || 45));
+                    if (cfg.promoCode !== undefined) lnd.promoCode = String(cfg.promoCode || 'CRAVING30').trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '') || 'CRAVING30';
+                    if (cfg.productId !== undefined) lnd.productId = String(cfg.productId || '');
+                    if (cfg.channelId !== undefined) lnd.channelId = String(cfg.channelId || '');
+                    // Keep promo synced
+                    if (!memoryStats.promo_codes) memoryStats.promo_codes = {};
+                    memoryStats.promo_codes[lnd.promoCode] = {
+                        discount: lnd.discount,
+                        limit: lnd.spots,
+                        used: (memoryStats.promo_codes[lnd.promoCode] && memoryStats.promo_codes[lnd.promoCode].used) || 0,
+                        createdAt: (memoryStats.promo_codes[lnd.promoCode] && memoryStats.promo_codes[lnd.promoCode].createdAt) || new Date().toLocaleDateString('en-US')
+                    };
+                    syncCloud();
+                    res.writeHead(200, { 'Content-Type': 'application/json' });
+                    return res.end(JSON.stringify({ success: true, config: lnd }));
+                }
+                    // 🌙 [API_ACTION: launch_late_night_drop] - Lance immédiatement un Late-Night Craving Drop à places limitées
+                else if (data.action === 'launch_late_night_drop') {
+                    try {
+                        const ad = await launchLateNightDrop({ isAuto: false, overrides: data.overrides || {} });
+                        res.writeHead(200, { 'Content-Type': 'application/json' });
+                        return res.end(JSON.stringify({ success: true, activeDrop: ad }));
+                    } catch (err) {
+                        res.writeHead(200, { 'Content-Type': 'application/json' });
+                        return res.end(JSON.stringify({ success: false, error: err.message || 'Launch failed' }));
+                    }
+                }
+                    // 🌙 [API_ACTION: end_late_night_drop] - Clôture manuellement le Late-Night Drop en cours
+                else if (data.action === 'end_late_night_drop') {
+                    const lnd = ensureLateNightDropConfig();
+                    if (lnd.activeDrop && !lnd.activeDrop.ended) {
+                        lnd.activeDrop.ended = true;
+                        await refreshLateNightDropMessage(true).catch(() => {});
+                        syncCloud();
+                    }
+                    res.writeHead(200, { 'Content-Type': 'application/json' });
+                    return res.end(JSON.stringify({ success: true }));
+                }
                     // ⚡ [API_ACTION: close_all] - Point de terminaison API Action
                 else if (data.action === 'close_all') {
                     guild.channels.cache.forEach(c => {
@@ -7388,7 +8182,7 @@ const server = http.createServer(async (req, res) => {
         </div>
 </div>
 <div id='analytics' class='tab-content'>
-               <div class='nx-page-head'><div><h1 class='nx-page-title'>Analytics</h1><p class='nx-page-sub'>Sales performance, buying patterns and community growth.</p></div><div style='display:flex; gap:10px; align-items:center; flex-wrap:wrap;'><button class='admin-btn' onclick='window.boostOpenShopTickets(this)' title='Relance all open shop-* tickets with a sexy -25% offer (SEXY25) and track post-boost buyers' style='margin:0; padding:8px 16px; font-size:0.82em; display:inline-flex; align-items:center; gap:7px; border-radius:12px; background:linear-gradient(135deg, #ec4899 0%, #f43f5e 55%, #f59e0b 100%); color:#fff; border:none; font-weight:700; box-shadow:0 4px 15px rgba(236,72,153,0.32); cursor:pointer;'>🔥 Boost Open Shop Tickets</button><a class='admin-btn btn-green' id='btn-export-ai' href='/api/export-ai' download onclick='showToast("Preparing AI export...", "success")' title='Download all analytics (anonymised) as a Markdown file ready to send to an AI for feedback' style='margin:0; padding:8px 16px; font-size:0.82em; text-decoration:none; display:inline-flex; align-items:center; gap:7px; border-radius:12px;'><svg width='15' height='15' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'><path d='M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4'/><polyline points='7 10 12 15 17 10'/><line x1='12' y1='15' x2='12' y2='3'/></svg>Export for AI</a><div class='nx-seg' id='nx-an-range'><button data-range='7'>7D</button><button data-range='30' class='active'>30D</button><button data-range='90'>90D</button><button data-range='0'>All</button></div></div></div>
+               <div class='nx-page-head'><div><h1 class='nx-page-title'>Analytics</h1><p class='nx-page-sub'>Sales performance, buying patterns and community growth.</p></div><div style='display:flex; gap:10px; align-items:center; flex-wrap:wrap;'><button class='admin-btn' onclick='window.launchLateNightDropNow(this)' title='Launch a limited-spot Late-Night Craving Drop in the shop channel right now' style='margin:0; padding:8px 16px; font-size:0.82em; display:inline-flex; align-items:center; gap:7px; border-radius:12px; background:linear-gradient(135deg, #7c3aed 0%, #db2777 100%); color:#fff; border:none; font-weight:700; box-shadow:0 4px 15px rgba(124,58,237,0.32); cursor:pointer;'>🌙 Launch Craving Drop</button><button class='admin-btn' onclick='window.boostOpenShopTickets(this)' title='Relance all open shop-* tickets with a sexy -25% offer (SEXY25) and track post-boost buyers' style='margin:0; padding:8px 16px; font-size:0.82em; display:inline-flex; align-items:center; gap:7px; border-radius:12px; background:linear-gradient(135deg, #ec4899 0%, #f43f5e 55%, #f59e0b 100%); color:#fff; border:none; font-weight:700; box-shadow:0 4px 15px rgba(236,72,153,0.32); cursor:pointer;'>🔥 Boost Open Shop Tickets</button><a class='admin-btn btn-green' id='btn-export-ai' href='/api/export-ai' download onclick='showToast("Preparing AI export...", "success")' title='Download all analytics (anonymised) as a Markdown file ready to send to an AI for feedback' style='margin:0; padding:8px 16px; font-size:0.82em; text-decoration:none; display:inline-flex; align-items:center; gap:7px; border-radius:12px;'><svg width='15' height='15' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'><path d='M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4'/><polyline points='7 10 12 15 17 10'/><line x1='12' y1='15' x2='12' y2='3'/></svg>Export for AI</a><div class='nx-seg' id='nx-an-range'><button data-range='7'>7D</button><button data-range='30' class='active'>30D</button><button data-range='90'>90D</button><button data-range='0'>All</button></div></div></div>
                <div class='nx-kpi-row'><div class='nx-kpi' style='--kpi-c:var(--accent-green)'><div class='nx-kpi-label'>Revenue</div><div class='nx-kpi-value' id='nx-kpi-rev'>—</div><div class='nx-kpi-foot' id='nx-kpi-rev-foot'>&nbsp;</div></div><div class='nx-kpi' style='--kpi-c:#818cf8'><div class='nx-kpi-label'>Orders</div><div class='nx-kpi-value' id='nx-kpi-orders'>—</div><div class='nx-kpi-foot' id='nx-kpi-orders-foot'>&nbsp;</div></div><div class='nx-kpi' style='--kpi-c:#f59e0b'><div class='nx-kpi-label'>Avg. order value</div><div class='nx-kpi-value' id='nx-kpi-aov'>—</div><div class='nx-kpi-foot' id='nx-kpi-aov-foot'>&nbsp;</div></div><div class='nx-kpi' style='--kpi-c:#ec4899'><div class='nx-kpi-label'>Best day</div><div class='nx-kpi-value' id='nx-kpi-best'>—</div><div class='nx-kpi-foot' id='nx-kpi-best-foot'>&nbsp;</div></div><div class='nx-kpi' style='--kpi-c:#06b6d4'><div class='nx-kpi-label'>Net members</div><div class='nx-kpi-value' id='nx-kpi-net'>—</div><div class='nx-kpi-foot' id='nx-kpi-net-foot'>&nbsp;</div></div></div>
                <div class='box' id='nx-ticket-boost-panel' style='margin-bottom:14px; border:1px solid rgba(236,72,153,0.28); background:linear-gradient(145deg, rgba(236,72,153,0.08) 0%, rgba(18,19,28,0.85) 55%); position:relative; overflow:hidden;'>
                    <div class='nx-chart-head' style='margin-bottom:14px; flex-wrap:wrap; gap:10px;'>
@@ -7716,6 +8510,7 @@ const server = http.createServer(async (req, res) => {
                         <div style='display:flex; gap:15px; flex-wrap:wrap; margin-bottom:0;'>
                             <select id='shop-template-select' style='padding:10px 15px; background:rgba(0,0,0,0.5); border:1px solid rgba(255,255,255,0.1); color:#fff; border-radius:12px; cursor:pointer; flex:1; min-width:200px;'>
                                 <option value='classic'>🟢 Classic VIP (Default, Green)</option>
+                                <option value='seductive'>💋 Seductive Velvet (Intimate & High-Converting)</option>
                                 <option value='minimalist'>⚪ Minimalist Grid (Clean & Dark)</option>
                                 <option value='neon'>🟣 Neon Arcade (Cyberpunk & Flashy)</option>
                                 <option value='luxury'>🟡 Luxury Gold (Premium & Elegant)</option>
@@ -7752,6 +8547,74 @@ const server = http.createServer(async (req, res) => {
             </div>
 
             <div id='referrals' class='tab-content'>
+                <div class='box' style='border:1px solid rgba(236,72,153,0.3); background:linear-gradient(145deg, rgba(124,58,237,0.1) 0%, rgba(236,72,153,0.08) 45%, rgba(18,19,28,0.92) 100%); margin-bottom:25px;'>
+                    <div style='display:flex; justify-content:space-between; align-items:flex-start; flex-wrap:wrap; gap:12px;'>
+                        <div>
+                            <h2 style='margin:0; display:flex; align-items:center; gap:10px;'>🌙 Late-Night Craving Drops <span id='lnd-live-badge' style='font-size:0.6em; padding:4px 10px; border-radius:999px; background:rgba(255,255,255,0.08); color:#d1d5db; font-weight:600;'>Idle</span></h2>
+                            <p class='text-muted' style='margin:6px 0 0;'>Trigger limited-spot flash drops manually or on an automatic recurring schedule (Brussels/Paris time). Live spot counter updates on Discord as buyers claim rooms!</p>
+                        </div>
+                        <div style='display:flex; gap:10px; flex-wrap:wrap; align-items:center;'>
+                            <button class='admin-btn' id='lnd-end-btn' onclick='window.endLateNightDropNow(this)' style='margin:0; display:none; padding:10px 16px; border-radius:12px; background:rgba(239,68,68,0.18); color:#fca5a5; border:1px solid rgba(239,68,68,0.35);'>⏹️ End Active Drop</button>
+                            <button class='admin-btn' onclick='window.launchLateNightDropNow(this)' style='margin:0; padding:11px 20px; border-radius:12px; background:linear-gradient(135deg, #ec4899 0%, #9333ea 100%); color:#fff; border:none; font-weight:700; box-shadow:0 5px 18px rgba(236,72,153,0.35); cursor:pointer;'>🌙 Launch Craving Drop Now</button>
+                        </div>
+                    </div>
+
+                    <div style='display:grid; grid-template-columns:repeat(auto-fit, minmax(150px, 1fr)); gap:12px; margin-top:18px; padding:14px; background:rgba(0,0,0,0.28); border-radius:14px; border:1px solid rgba(255,255,255,0.05);'>
+                        <div><div style='font-size:0.75em; text-transform:uppercase; color:var(--text-muted);'>Drops Launched</div><div id='lnd-stat-launched' style='font-size:1.4em; font-weight:800; color:#fff; margin-top:2px;'>0</div></div>
+                        <div><div style='font-size:0.75em; text-transform:uppercase; color:var(--text-muted);'>Spots Claimed</div><div id='lnd-stat-claimed' style='font-size:1.4em; font-weight:800; color:#f472b6; margin-top:2px;'>0</div></div>
+                        <div><div style='font-size:0.75em; text-transform:uppercase; color:var(--text-muted);'>Buyers Converted</div><div id='lnd-stat-buyers' style='font-size:1.4em; font-weight:800; color:#34d399; margin-top:2px;'>0</div></div>
+                        <div><div style='font-size:0.75em; text-transform:uppercase; color:var(--text-muted);'>Drop Revenue</div><div id='lnd-stat-rev' style='font-size:1.4em; font-weight:800; color:#fbbf24; margin-top:2px;'>£0.00</div></div>
+                    </div>
+
+                    <div style='margin-top:18px; display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:14px; padding:14px 16px; background:rgba(0,0,0,0.25); border-radius:14px; border:1px solid rgba(255,255,255,0.06);'>
+                        <label style='display:flex; align-items:center; gap:10px; cursor:pointer; font-weight:600; color:#fff;'>
+                            <input type='checkbox' id='lnd-auto-enabled' checked style='width:18px; height:18px; accent-color:#ec4899; cursor:pointer;'>
+                            <span>🔄 Automatic Recurring Late-Night Schedule</span>
+                        </label>
+                        <div id='lnd-days-wrap' style='display:flex; gap:6px; flex-wrap:wrap;'>
+                            <label style='display:inline-flex;align-items:center;gap:5px;padding:6px 10px;border-radius:9px;background:rgba(255,255,255,0.06);font-size:0.84em;cursor:pointer;'><input type='checkbox' class='lnd-day-cb' value='Mon' checked style='width:14px;height:14px;margin:0;accent-color:#ec4899;'>Mon</label>
+                            <label style='display:inline-flex;align-items:center;gap:5px;padding:6px 10px;border-radius:9px;background:rgba(255,255,255,0.06);font-size:0.84em;cursor:pointer;'><input type='checkbox' class='lnd-day-cb' value='Tue' style='width:14px;height:14px;margin:0;accent-color:#ec4899;'>Tue</label>
+                            <label style='display:inline-flex;align-items:center;gap:5px;padding:6px 10px;border-radius:9px;background:rgba(255,255,255,0.06);font-size:0.84em;cursor:pointer;'><input type='checkbox' class='lnd-day-cb' value='Wed' style='width:14px;height:14px;margin:0;accent-color:#ec4899;'>Wed</label>
+                            <label style='display:inline-flex;align-items:center;gap:5px;padding:6px 10px;border-radius:9px;background:rgba(255,255,255,0.06);font-size:0.84em;cursor:pointer;'><input type='checkbox' class='lnd-day-cb' value='Thu' checked style='width:14px;height:14px;margin:0;accent-color:#ec4899;'>Thu</label>
+                            <label style='display:inline-flex;align-items:center;gap:5px;padding:6px 10px;border-radius:9px;background:rgba(255,255,255,0.06);font-size:0.84em;cursor:pointer;'><input type='checkbox' class='lnd-day-cb' value='Fri' checked style='width:14px;height:14px;margin:0;accent-color:#ec4899;'>Fri</label>
+                            <label style='display:inline-flex;align-items:center;gap:5px;padding:6px 10px;border-radius:9px;background:rgba(255,255,255,0.06);font-size:0.84em;cursor:pointer;'><input type='checkbox' class='lnd-day-cb' value='Sat' checked style='width:14px;height:14px;margin:0;accent-color:#ec4899;'>Sat</label>
+                            <label style='display:inline-flex;align-items:center;gap:5px;padding:6px 10px;border-radius:9px;background:rgba(255,255,255,0.06);font-size:0.84em;cursor:pointer;'><input type='checkbox' class='lnd-day-cb' value='Sun' checked style='width:14px;height:14px;margin:0;accent-color:#ec4899;'>Sun</label>
+                        </div>
+                    </div>
+
+                    <div style='display:grid; grid-template-columns:repeat(auto-fit, minmax(150px, 1fr)); gap:14px; margin-top:16px; align-items:end;'>
+                        <div>
+                            <label style='display:block; font-size:0.8em; color:var(--text-muted); margin-bottom:6px;'>Auto Time (Brussels)</label>
+                            <input type='time' id='lnd-time' value='23:00' style='margin:0; width:100%;'>
+                        </div>
+                        <div>
+                            <label style='display:block; font-size:0.8em; color:var(--text-muted); margin-bottom:6px;'>Limited Spots</label>
+                            <input type='number' id='lnd-spots' min='1' max='50' value='5' style='margin:0; width:100%;'>
+                        </div>
+                        <div>
+                            <label style='display:block; font-size:0.8em; color:var(--text-muted); margin-bottom:6px;'>Discount (%)</label>
+                            <input type='number' id='lnd-discount' min='5' max='80' value='30' style='margin:0; width:100%;'>
+                        </div>
+                        <div>
+                            <label style='display:block; font-size:0.8em; color:var(--text-muted); margin-bottom:6px;'>Duration (mins)</label>
+                            <input type='number' id='lnd-duration' min='10' max='360' value='45' style='margin:0; width:100%;'>
+                        </div>
+                        <div>
+                            <label style='display:block; font-size:0.8em; color:var(--text-muted); margin-bottom:6px;'>Promo Code</label>
+                            <input type='text' id='lnd-promo' value='CRAVING30' style='margin:0; width:100%;'>
+                        </div>
+                        <div>
+                            <label style='display:block; font-size:0.8em; color:var(--text-muted); margin-bottom:6px;'>Featured Item</label>
+                            <select id='lnd-product' style='margin:0; width:100%; padding:12px; background:rgba(0,0,0,0.45); border:1px solid rgba(255,255,255,0.1); color:#fff; border-radius:12px;'>
+                                <option value=''>✨ Auto (Best Featured)</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div style='margin-top:16px; display:flex; justify-content:flex-end;'>
+                        <button class='admin-btn btn-green' onclick='window.saveLateNightDropConfig(this)' style='margin:0; padding:11px 22px; border-radius:12px;'>💾 Save Recurring Drop Settings</button>
+                    </div>
+                </div>
+
                 <div class='box'>
                     <h2>🎟️ Custom Vouchers & Promo Codes</h2>
                     <div style='display:flex; gap:15px; flex-wrap:wrap; margin-top:20px;'><input type='text' id='promoName' placeholder='VOUCHER_CODE' style='flex:1; min-width:200px;'><input type='number' id='promoDiscount' placeholder='Discount %' style='width:150px;'><input type='number' id='promoLimit' placeholder='Max Uses' style='width:150px;'><button class='admin-btn btn-green' style='margin:0; padding:15px 30px;' onclick='window.createPromo()'>Generate</button></div>
@@ -8350,6 +9213,14 @@ const server = http.createServer(async (req, res) => {
                         <button class="ai-generate-btn" onclick="window.generateMessageAI('shop_ticket_boost')">✨ AI Rewrite</button>
                         <textarea id="msg_shop_ticket_boost" class="msg-input" placeholder="Loading..."></textarea>
                         <div><span class="msg-vars">Variables: {user}, {promo}, {discount}, {featured}</span></div>
+                    </div>
+
+                    <!-- Late-Night Craving Drop -->
+                    <div class="msg-card" style="border-left-color: #a855f7;">
+                        <div class="msg-header"><div><h3 class="msg-title" style="color:#d8b4fe;">🌙 Late-Night Craving Drop (Limited Spots)</h3><p class="msg-desc">Posted in the shop channel on manual/recurring Late-Night Drops with a live spot counter and 1-click Claim button.</p></div></div>
+                        <button class="ai-generate-btn" onclick="window.generateMessageAI('late_night_drop')">✨ AI Rewrite</button>
+                        <textarea id="msg_late_night_drop" class="msg-input" placeholder="Loading..."></textarea>
+                        <div><span class="msg-vars">Variables: {spots}, {spots_left}, {discount}, {promo}, {product}, {orig_price}, {price}</span></div>
                     </div>
 
                     <!-- Ticket Win-back (D+1) -->
@@ -9010,7 +9881,7 @@ let PIN='', rawStats={}, PRODUCT_DATA={}, lastTxCount=0, currentMonthRevenue=0, 
                    'shop_welcome', 'shop_empty', 'ticket_ready', 'vip_welcome',
                    'maintenance_embed_title', 'maintenance_embed_desc', 'checkout_success_dm',
                    'checkout_failed_dm', 'checkout_complete_channel', 'invalid_code',
-                   'already_validated', 'code_limit_reached', 'ticket_reminder', 'shop_ticket_boost', 'ticket_winback',
+                   'already_validated', 'code_limit_reached', 'ticket_reminder', 'shop_ticket_boost', 'late_night_drop', 'ticket_winback',
                    'upsell_offer', 'vip_offer', 'drop_announcement', 'custom_request_received',
                    'key_help', 'order_number_hint', 'promo_needs_voucher'
                ];
@@ -9242,7 +10113,7 @@ let PIN='', rawStats={}, PRODUCT_DATA={}, lastTxCount=0, currentMonthRevenue=0, 
                    'shop_welcome', 'shop_empty', 'ticket_ready', 'vip_welcome',
                    'maintenance_embed_title', 'maintenance_embed_desc', 'checkout_success_dm',
                    'checkout_failed_dm', 'checkout_complete_channel', 'invalid_code',
-                   'already_validated', 'code_limit_reached', 'ticket_reminder', 'shop_ticket_boost', 'ticket_winback',
+                   'already_validated', 'code_limit_reached', 'ticket_reminder', 'shop_ticket_boost', 'late_night_drop', 'ticket_winback',
                    'upsell_offer', 'vip_offer', 'drop_announcement', 'custom_request_received',
                    'key_help', 'order_number_hint', 'promo_needs_voucher'
                ];
@@ -9250,6 +10121,9 @@ let PIN='', rawStats={}, PRODUCT_DATA={}, lastTxCount=0, currentMonthRevenue=0, 
                    const el = document.getElementById('msg_' + f);
                    if (el && document.activeElement !== el) el.value = rawStats.messages[f] || '';
                });
+           }
+           if (typeof window.hydrateLateNightDropUI === 'function') {
+               try { window.hydrateLateNightDropUI(); } catch (e) {}
            }
 
           if(rawStats.products){ 
@@ -11819,11 +12693,13 @@ let PIN='', rawStats={}, PRODUCT_DATA={}, lastTxCount=0, currentMonthRevenue=0, 
                         { k: 'ticket_opened', l: '🎫 Tickets opened', fallback: n === 0 ? ((s.analytics || {}).tickets_opened || 0) : 0 },
                         { k: 'code_attempted', l: '🔑 Voucher attempted' },
                         { k: 'code_validated', l: '✅ Voucher validated' },
-                        { k: 'menu_shown', l: '🛒 Menu displayed' },
+                        { k: 'menu_shown', l: '🛒 Smart menu displayed' },
                         { k: 'product_selected', l: '📦 Product selected' },
+                        { k: 'full_balance_1click', l: '⚡ 1-click Full Balance used' },
+                        { k: 'dirty_upgrade_accepted', l: '💋 Dirty Little Upgrade accepted' },
                         { k: 'checkout_completed', l: '💳 Checkout completed', fallback: n === 0 ? (s.total_transactions || 0) : ordT },
                         { k: 'delivered', l: '🚀 Delivered to DM' },
-                        { k: 'upsell_accepted', l: '🔥 1-click upsell accepted' },
+                        { k: 'upsell_accepted', l: '🔥 Smart leftover upsell accepted' },
                         { k: 'review_submitted', l: '⭐ Review submitted' }
                     ];
                     var vals = steps.map(function(st) { var v = getF(st.k); return v > 0 ? v : (st.fallback || 0); });
@@ -11839,12 +12715,14 @@ let PIN='', rawStats={}, PRODUCT_DATA={}, lastTxCount=0, currentMonthRevenue=0, 
                     var rEntries = Object.keys(reasons).map(function(rk) { return { k: rk, v: parseInt(reasons[rk], 10) || 0 }; }).filter(function(x) { return x.v > 0; }).sort(function(a, b) { return b.v - a.v; });
                     var rMax = rEntries.length ? rEntries[0].v : 1;
                     var fTotalObj = (s.funnel && s.funnel.total) || {};
+                    var lndStats = (((s.growth && s.growth.lateNightDrop) || {}).stats) || {};
                     var growthRow = '<div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:12px;font-size:0.82em;color:var(--nx-text-2);">' +
-                        '<span style="background:rgba(255,255,255,0.05);padding:5px 10px;border-radius:8px;">⏰ Reminders: <b>' + fmtInt(fTotalObj.ticket_reminded || 0) + '</b></span>' +
+                        '<span style="background:rgba(168,85,247,0.16);color:#e9d5ff;padding:5px 10px;border-radius:8px;">🌙 Craving Drops: <b>' + fmtInt(lndStats.dropsLaunched || 0) + '</b> → <b>' + fmtInt(lndStats.buyersConverted || 0) + ' buyers</b> (' + NX.money(lndStats.revenueGenerated || 0) + ')</span>' +
                         '<span style="background:rgba(236,72,153,0.14);color:#fbcfe8;padding:5px 10px;border-radius:8px;">🔥 Ticket boosts: <b>' + fmtInt(fTotalObj.ticket_boost_sent || 0) + '</b> → <b>' + fmtInt(((s.growth && s.growth.ticketBoost) || {}).uniqueBuyers || 0) + ' buyers</b></span>' +
+                        '<span style="background:rgba(16,185,129,0.13);color:#a7f3d0;padding:5px 10px;border-radius:8px;">💋 Dirty Upgrades: <b>' + fmtInt(fTotalObj.dirty_upgrade_accepted || 0) + '</b> / <b>' + fmtInt(fTotalObj.dirty_upgrade_offered || 0) + '</b></span>' +
+                        '<span style="background:rgba(255,255,255,0.05);padding:5px 10px;border-radius:8px;">⏰ Reminders: <b>' + fmtInt(fTotalObj.ticket_reminded || 0) + '</b></span>' +
                         '<span style="background:rgba(255,255,255,0.05);padding:5px 10px;border-radius:8px;">💌 Win-backs: <b>' + fmtInt(fTotalObj.winback_sent || 0) + '</b></span>' +
                         '<span style="background:rgba(255,255,255,0.05);padding:5px 10px;border-radius:8px;">👑 VIP offers: <b>' + fmtInt(fTotalObj.vip_offer_sent || 0) + '</b></span>' +
-                        '<span style="background:rgba(255,255,255,0.05);padding:5px 10px;border-radius:8px;">🚀 Peak drops: <b>' + fmtInt(fTotalObj.drop_announced || 0) + '</b></span>' +
                         '</div>';
                     vr.innerHTML = growthRow + (rEntries.length ? rEntries.map(function(x) {
                         var labelMap = { order_number: '🧾 Order number pasted (O-XXXX)', used: '🔁 Key already redeemed', invalid: '❌ Unrecognised key', invalid_format: '✏️ Incomplete / short format', expired: '⌛ Key expired', currency: '💱 Wrong currency', timeout: '⏳ Rewarble timeout', unavailable: '🔌 Rewarble unavailable', config: '⚙️ API credentials issue' };
@@ -12059,6 +12937,143 @@ let PIN='', rawStats={}, PRODUCT_DATA={}, lastTxCount=0, currentMonthRevenue=0, 
                 if (r.ok) showToast('Test alert sent — DM: ' + (d.dm ? 'OK' : 'failed') + ' | Push: ' + (d.push ? 'OK' : 'no') + (d.topic ? ' (ntfy: ' + d.topic + ')' : ''), d.dm || d.push ? 'success' : 'error');
                 else showToast('Alert test failed (' + r.status + ')', 'error');
             } catch (e) { showToast('Alert test failed', 'error'); }
+            if (btn) btn.disabled = false;
+        };
+
+        // 🌙 [UI_ACTION_ASYNC: Late-Night Craving Drops UI & Actions]
+        window.hydrateLateNightDropUI = function() {
+            const lnd = (rawStats && rawStats.growth && rawStats.growth.lateNightDrop) ? rawStats.growth.lateNightDrop : null;
+            const prodSel = document.getElementById('lnd-product');
+            if (prodSel && rawStats && rawStats.products && document.activeElement !== prodSel) {
+                const curVal = lnd ? (lnd.productId || '') : prodSel.value;
+                let opts = '<option value="">✨ Auto (Best Featured)</option>';
+                Object.entries(rawStats.products).forEach(function(pair) {
+                    const id = pair[0], p = pair[1];
+                    if (!p || p.archived || p.price === 'Custom' || id === 'VIP') return;
+                    const nm = (typeof escapeHTML === 'function') ? escapeHTML(p.name) : p.name;
+                    opts += '<option value="' + escapeHTML(id) + '">' + nm + ' (£' + p.price + ')</option>';
+                });
+                prodSel.innerHTML = opts;
+                prodSel.value = curVal;
+            }
+            if (!lnd) return;
+            const st = lnd.stats || {};
+            if (document.getElementById('lnd-stat-launched')) document.getElementById('lnd-stat-launched').textContent = String(st.dropsLaunched || 0);
+            if (document.getElementById('lnd-stat-claimed')) document.getElementById('lnd-stat-claimed').textContent = String(st.spotsClaimed || 0);
+            if (document.getElementById('lnd-stat-buyers')) document.getElementById('lnd-stat-buyers').textContent = String(st.buyersConverted || 0);
+            if (document.getElementById('lnd-stat-rev')) document.getElementById('lnd-stat-rev').textContent = (window.NX && window.NX.money) ? window.NX.money(st.revenueGenerated || 0) : ('£' + (parseFloat(st.revenueGenerated) || 0).toFixed(2));
+
+            const badge = document.getElementById('lnd-live-badge');
+            const endBtn = document.getElementById('lnd-end-btn');
+            const ad = lnd.activeDrop;
+            const isLive = ad && !ad.ended && Date.now() < (ad.expiresAt || 0) && (ad.claimedSpots || 0) < (ad.totalSpots || 5);
+            if (badge) {
+                if (isLive) {
+                    const left = Math.max(0, (ad.totalSpots || 5) - (ad.claimedSpots || 0));
+                    const mins = Math.max(1, Math.ceil(((ad.expiresAt || 0) - Date.now()) / 60000));
+                    badge.textContent = '🟢 LIVE · ' + left + '/' + ad.totalSpots + ' spots left · ' + mins + 'm';
+                    badge.style.background = 'rgba(16,185,129,0.2)';
+                    badge.style.color = '#6ee7b7';
+                } else {
+                    const hh = String(lnd.hour !== undefined ? lnd.hour : 23).padStart(2, '0');
+                    const mm = String(lnd.minute !== undefined ? lnd.minute : 0).padStart(2, '0');
+                    badge.textContent = lnd.autoEnabled ? ('🔄 Auto @ ' + hh + ':' + mm) : '⏸️ Manual only';
+                    badge.style.background = 'rgba(255,255,255,0.08)';
+                    badge.style.color = '#d1d5db';
+                }
+            }
+            if (endBtn) endBtn.style.display = isLive ? 'inline-flex' : 'none';
+
+            // Avoid overwriting inputs while user is editing
+            const activeId = document.activeElement ? document.activeElement.id : '';
+            if (document.getElementById('lnd-auto-enabled') && activeId !== 'lnd-auto-enabled') {
+                document.getElementById('lnd-auto-enabled').checked = lnd.autoEnabled !== false;
+            }
+            if (activeId !== 'lnd-time' && document.getElementById('lnd-time')) {
+                const hh = String(lnd.hour !== undefined ? lnd.hour : 23).padStart(2, '0');
+                const mm = String(lnd.minute !== undefined ? lnd.minute : 0).padStart(2, '0');
+                document.getElementById('lnd-time').value = hh + ':' + mm;
+            }
+            if (activeId !== 'lnd-spots' && document.getElementById('lnd-spots')) document.getElementById('lnd-spots').value = lnd.spots || 5;
+            if (activeId !== 'lnd-discount' && document.getElementById('lnd-discount')) document.getElementById('lnd-discount').value = lnd.discount || 30;
+            if (activeId !== 'lnd-duration' && document.getElementById('lnd-duration')) document.getElementById('lnd-duration').value = lnd.durationMinutes || 45;
+            if (activeId !== 'lnd-promo' && document.getElementById('lnd-promo')) document.getElementById('lnd-promo').value = lnd.promoCode || 'CRAVING30';
+            const days = Array.isArray(lnd.days) ? lnd.days : ['Thu', 'Fri', 'Sat', 'Sun', 'Mon'];
+            document.querySelectorAll('.lnd-day-cb').forEach(function(cb) {
+                if (document.activeElement !== cb) cb.checked = days.indexOf(cb.value) !== -1;
+            });
+        };
+
+        window.readLateNightDropForm = function() {
+            const timeEl = document.getElementById('lnd-time');
+            const parts = (timeEl && timeEl.value ? timeEl.value : '23:00').split(':');
+            const days = [];
+            document.querySelectorAll('.lnd-day-cb').forEach(function(cb) { if (cb.checked) days.push(cb.value); });
+            return {
+                autoEnabled: document.getElementById('lnd-auto-enabled') ? document.getElementById('lnd-auto-enabled').checked : true,
+                days: days,
+                hour: parseInt(parts[0], 10) || 0,
+                minute: parseInt(parts[1], 10) || 0,
+                spots: document.getElementById('lnd-spots') ? (parseInt(document.getElementById('lnd-spots').value, 10) || 5) : 5,
+                discount: document.getElementById('lnd-discount') ? (parseInt(document.getElementById('lnd-discount').value, 10) || 30) : 30,
+                durationMinutes: document.getElementById('lnd-duration') ? (parseInt(document.getElementById('lnd-duration').value, 10) || 45) : 45,
+                promoCode: document.getElementById('lnd-promo') ? document.getElementById('lnd-promo').value.trim().toUpperCase() : 'CRAVING30',
+                productId: document.getElementById('lnd-product') ? document.getElementById('lnd-product').value : ''
+            };
+        };
+
+        window.saveLateNightDropConfig = async function(btn) {
+            const cfg = window.readLateNightDropForm();
+            if (btn) btn.disabled = true;
+            try {
+                const res = await fetch('/api/action', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'save_late_night_drop_config', config: cfg }) });
+                const d = await res.json().catch(function() { return {}; });
+                if (res.ok && d.success) {
+                    if (rawStats && rawStats.growth) rawStats.growth.lateNightDrop = d.config;
+                    window.hydrateLateNightDropUI();
+                    showToast('🌙 Recurring Late-Night Drop schedule saved!', 'success');
+                } else {
+                    showToast('Could not save schedule', 'error');
+                }
+            } catch (e) { showToast('Network error saving schedule', 'error'); }
+            if (btn) btn.disabled = false;
+        };
+
+        window.launchLateNightDropNow = async function(btn) {
+            const cfg = window.readLateNightDropForm();
+            const ok = await window.customConfirm(
+                '🌙 LAUNCH LATE-NIGHT CRAVING DROP',
+                'Post a live Flash Drop right now in your shop channel (' + cfg.spots + ' limited spots · -' + cfg.discount + '% OFF · code ' + (cfg.promoCode || 'CRAVING30') + ' · ' + cfg.durationMinutes + ' mins)?'
+            );
+            if (!ok) return;
+            if (btn) { btn.classList.add('nx-busy'); btn.disabled = true; }
+            try {
+                // Save current form values too so manual & auto stay aligned
+                await fetch('/api/action', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'save_late_night_drop_config', config: cfg }) }).catch(function() {});
+                const res = await fetch('/api/action', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'launch_late_night_drop', overrides: cfg }) });
+                const d = await res.json().catch(function() { return {}; });
+                if (res.ok && d.success) {
+                    showToast('🌙 Late-Night Craving Drop is LIVE on Discord! (' + cfg.spots + ' spots)', 'success');
+                    if (typeof window.refreshDataSilently === 'function') window.refreshDataSilently(true);
+                    setTimeout(window.hydrateLateNightDropUI, 600);
+                } else {
+                    showToast('Drop failed: ' + (d.error || res.status), 'error');
+                }
+            } catch (e) { showToast('Drop launch failed', 'error'); }
+            if (btn) { btn.classList.remove('nx-busy'); btn.disabled = false; }
+        };
+
+        window.endLateNightDropNow = async function(btn) {
+            const ok = await window.customConfirm('⏹️ END ACTIVE FLASH DROP', 'Mark the current Late-Night Craving Drop as closed on Discord right now?');
+            if (!ok) return;
+            if (btn) btn.disabled = true;
+            try {
+                const res = await fetch('/api/action', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'end_late_night_drop' }) });
+                if (res.ok) {
+                    showToast('Flash Drop closed on Discord', 'success');
+                    if (typeof window.refreshDataSilently === 'function') window.refreshDataSilently(true);
+                }
+            } catch (e) {}
             if (btn) btn.disabled = false;
         };
 
