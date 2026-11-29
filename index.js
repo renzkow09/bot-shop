@@ -188,27 +188,45 @@ let memoryStats = {
             lastAutoRunKey: '',
             activeDrop: null,
             stats: { dropsLaunched: 0, spotsClaimed: 0, buyersConverted: 0, revenueGenerated: 0 }
+        },
+        retention: {
+            afterglowEnabled: true,
+            afterglowDelayMinutes: 15,
+            afterglowDiscount: 25,
+            afterglowPromo: 'AFTERGLOW25',
+            missYouAutoEnabled: true,
+            missYouDays: 3,
+            missYouDiscount: 25,
+            missYouPromo: 'MISSYOU25',
+            whaleThreshold: 50,
+            whaleDiscount: 30,
+            whalePromo: 'FAVORITE30',
+            afterglowQueue: [],
+            lastMissYouAt: {},
+            activeFollowupUsers: {},
+            whalesRewarded: {},
+            stats: { afterglowSent: 0, afterglowBuyers: 0, afterglowRevenue: 0, missYouSent: 0, missYouBuyers: 0, missYouRevenue: 0, whalesRewarded: 0 }
         }
     },
     mystery_box: { enabled: true, price: 15, tiers: [] },
     last_update: Date.now()
 };
 
-// Clean, focused catalogue: 8 core items + 2 bundles + VIP. Dead / £0 items are archived by migration.
+// Seductive, fantasy-driven catalogue: 8 core items + 2 bundles + VIP (delivery links untouched).
 const INITIAL_PRODUCTS = {
-    "1": { name: "Boobs", price: "5", link: "https://github.com/...", category: "✨ PHOTOS", stock: "∞", desc: "High-quality photo set, delivered instantly in your DMs.", upsellId: "6", upsellDiscount: 20 },
-    "2": { name: "Ass", price: "5", link: "https://github.com/...", category: "✨ PHOTOS", stock: "∞", desc: "High-quality photo set, delivered instantly in your DMs.", upsellId: "6", upsellDiscount: 20 },
-    "3": { name: "Full Body", price: "5", link: "https://github.com/...", category: "✨ PHOTOS", stock: "∞", desc: "Full body photo set, delivered instantly in your DMs.", upsellId: "6", upsellDiscount: 20 },
-    "4": { name: "Boobs close-up", price: "5", link: "https://github.com/...", category: "✨ PHOTOS", stock: "∞", desc: "Close-up photo set, delivered instantly in your DMs.", upsellId: "6", upsellDiscount: 20 },
-    "5": { name: "Mirror Pic", price: "5", link: "https://github.com/...", category: "✨ PHOTOS", stock: "∞", desc: "Mirror photo set, delivered instantly in your DMs.", upsellId: "6", upsellDiscount: 20 },
-    "6": { name: "3-Min Video", price: "15", link: "https://github.com/...", category: "🔥 VIDEOS", stock: "∞", desc: "⭐ Best seller — 3-minute video, delivered instantly in your DMs.", featured: true },
-    "7": { name: "Shower / Bath", price: "10", link: "https://github.com/...", category: "🔥 VIDEOS", stock: "∞", desc: "Video set, delivered instantly in your DMs.", upsellId: "6", upsellDiscount: 20 },
-    "8": { name: "Friends Nude", price: "15", link: "https://github.com/...", category: "💦 SPECIAL", stock: "∞", desc: "Special set, delivered instantly in your DMs." },
-    "9": { name: "Surprise Pack", price: "15", link: "https://github.com/...", category: "💦 SPECIAL", stock: "∞", desc: "Surprise pack — a fun mix, delivered instantly in your DMs." },
-    "12": { name: "Whole menu", price: "70", link: "https://github.com/...", category: "⭐ BEST SELLERS", stock: "∞", desc: "⭐ Best value — the complete collection in one pack. Delivered instantly in your DMs.", featured: true },
-    "PHOTO_PACK": { name: "📸 Photo Pack (3 sets)", price: "10", link: "", category: "🎁 BUNDLES", stock: "∞", desc: "Bundle: 3 photo sets of your choice. Great value — delivered instantly in your DMs.", isBundle: true, bundleIds: ["1", "2", "3"] },
-    "VIDEO_PACK": { name: "🎬 Video Pack (2 videos)", price: "20", link: "", category: "🎁 BUNDLES", stock: "∞", desc: "Bundle: 2 videos of your choice. Great value — delivered instantly in your DMs.", isBundle: true, bundleIds: ["6", "7"] },
-    "VIP": { name: "👑 VIP Pass (30 days)", price: "20", link: "Welcome to VIP!", category: "👑 SUBSCRIPTION", stock: "∞", desc: "VIP for 30 days: exclusive content, 20% off everything, early access to drops." }
+    "1": { name: "💋 Soft Tease — Uncensored Boobs Set", price: "5", link: "https://github.com/...", category: "💋 INTIMATE PHOTOS", stock: "∞", desc: "Private, uncensored photo set just for your eyes — sent straight to your DMs.", upsellId: "6", upsellDiscount: 20 },
+    "2": { name: "🍑 Peachy View — Uncensored Ass Set", price: "5", link: "https://github.com/...", category: "💋 INTIMATE PHOTOS", stock: "∞", desc: "Up-close, uncensored curves you won't see anywhere else — instant DM delivery.", upsellId: "6", upsellDiscount: 20 },
+    "3": { name: "🔥 Head-to-Toe Uncensored (Full Body)", price: "5", link: "https://github.com/...", category: "💋 INTIMATE PHOTOS", stock: "∞", desc: "Every inch in one intimate full-body set — delivered privately in seconds.", upsellId: "6", upsellDiscount: 20 },
+    "4": { name: "💦 Up-Close & Personal (Close-Up Set)", price: "5", link: "https://github.com/...", category: "💋 INTIMATE PHOTOS", stock: "∞", desc: "Intimate close-up shots captured just for you — 100% discreet DM delivery.", upsellId: "6", upsellDiscount: 20 },
+    "5": { name: "🪞 Late-Night Bedroom Mirror Set", price: "5", link: "https://github.com/...", category: "💋 INTIMATE PHOTOS", stock: "∞", desc: "Raw, unfiltered bedroom mirror set — straight from my phone to your DMs.", upsellId: "6", upsellDiscount: 20 },
+    "6": { name: "🔥 Too Hot For Socials (3-Min Private Video)", price: "15", link: "https://github.com/...", category: "🔥 UNCENSORED VIDEOS", stock: "∞", desc: "⭐ Fan favorite — 3 full minutes of uncensored pleasure, delivered privately to your DMs.", featured: true },
+    "7": { name: "🚿 Wet & Steamy Shower Session", price: "10", link: "https://github.com/...", category: "🔥 UNCENSORED VIDEOS", stock: "∞", desc: "Steamy, uncensored shower & bath video — instant private DM delivery.", upsellId: "6", upsellDiscount: 20 },
+    "8": { name: "👯‍♀️ Double Trouble (Naughty Bestie Duo)", price: "15", link: "https://github.com/...", category: "💦 NAUGHTY SPECIALS", stock: "∞", desc: "Two of us getting naughty together — rare uncensored special in your DMs." },
+    "9": { name: "🤫 My Secret Folder (Private Mix)", price: "15", link: "https://github.com/...", category: "💦 NAUGHTY SPECIALS", stock: "∞", desc: "Hand-picked mix of my hottest private favorites — instant DM delivery." },
+    "12": { name: "👑 Everything I've Ever Filmed (All-Access Vault)", price: "70", link: "https://github.com/...", category: "⭐ ALL-ACCESS BEST SELLERS", stock: "∞", desc: "⭐ Ultimate fantasy — unlock my entire uncensored vault in one click.", featured: true },
+    "PHOTO_PACK": { name: "💋 Just For Your Eyes (3 Uncensored Photo Sets)", price: "10", link: "", category: "🎁 FANTASY BUNDLES", stock: "∞", desc: "3 intimate uncensored photo sets together — instant private DM delivery.", isBundle: true, bundleIds: ["1", "2", "3"] },
+    "VIDEO_PACK": { name: "🔥 Late-Night Double Feature (2 Full Videos)", price: "20", link: "", category: "🎁 FANTASY BUNDLES", stock: "∞", desc: "2 full uncensored private videos together — instant private DM delivery.", isBundle: true, bundleIds: ["6", "7"] },
+    "VIP": { name: "👑 Inner Circle VIP Pass (30 Days)", price: "20", link: "Welcome to VIP!", category: "👑 VIP SUBSCRIPTION", stock: "∞", desc: "30 days in my Inner Circle: -20% off everything, private drops & priority treats." }
 };
 
 const INITIAL_BUY_LINKS = {
@@ -241,16 +259,353 @@ function resolveBundleIds(bundle) {
         return bundle.bundleIds.filter(id => memoryStats.products && memoryStats.products[id] && !isArchivedProduct(memoryStats.products[id]));
     }
     const cat = String(bundle.category || "").toLowerCase();
-    const wantPhotos = cat.includes("bundle") && String(bundle.name || "").toLowerCase().includes("photo");
-    const wantVideos = cat.includes("bundle") && String(bundle.name || "").toLowerCase().includes("video");
+    const nm = String(bundle.name || "").toLowerCase();
+    const wantPhotos = cat.includes("bundle") && (nm.includes("photo") || nm.includes("sets") || nm.includes("eyes"));
+    const wantVideos = cat.includes("bundle") && (nm.includes("video") || nm.includes("feature"));
     const ids = [];
     for (const [id, p] of Object.entries(memoryStats.products || {})) {
         if (isArchivedProduct(p) || p.isBundle) continue;
         const c = String(p.category || "").toLowerCase();
-        if (wantPhotos && c.includes("photo")) ids.push(id);
+        if (wantPhotos && (c.includes("photo") || c.includes("intimate"))) ids.push(id);
         if (wantVideos && (c.includes("video") || c.includes("vid"))) ids.push(id);
     }
     return ids.slice(0, 3);
+}
+
+// 💋 #4 Scénarisation « Fantasmes » du catalogue (ne modifie JAMAIS product.link !)
+function applyFantasyCatalogMakeover(forceAll = false) {
+    if (!memoryStats.products || typeof memoryStats.products !== "object") return 0;
+    const fantasyById = {
+        "1": { match: /^(boobs|✨\s*boobs)$/i, name: "💋 Soft Tease — Uncensored Boobs Set", category: "💋 INTIMATE PHOTOS", desc: "Private, uncensored photo set just for your eyes — sent straight to your DMs." },
+        "2": { match: /^(ass|🍑?\s*ass)$/i, name: "🍑 Peachy View — Uncensored Ass Set", category: "💋 INTIMATE PHOTOS", desc: "Up-close, uncensored curves you won't see anywhere else — instant DM delivery." },
+        "3": { match: /^(full body)$/i, name: "🔥 Head-to-Toe Uncensored (Full Body)", category: "💋 INTIMATE PHOTOS", desc: "Every inch in one intimate full-body set — delivered privately in seconds." },
+        "4": { match: /^(boobs close-?up|close-?up)$/i, name: "💦 Up-Close & Personal (Close-Up Set)", category: "💋 INTIMATE PHOTOS", desc: "Intimate close-up shots captured just for you — 100% discreet DM delivery." },
+        "5": { match: /^(mirror pic|mirror)$/i, name: "🪞 Late-Night Bedroom Mirror Set", category: "💋 INTIMATE PHOTOS", desc: "Raw, unfiltered bedroom mirror set — straight from my phone to your DMs." },
+        "6": { match: /^(3-?min video|video 3\s*min)$/i, name: "🔥 Too Hot For Socials (3-Min Private Video)", category: "🔥 UNCENSORED VIDEOS", desc: "⭐ Fan favorite — 3 full minutes of uncensored pleasure, delivered privately to your DMs." },
+        "7": { match: /^(shower\s*\/?\s*bath|shower)$/i, name: "🚿 Wet & Steamy Shower Session", category: "🔥 UNCENSORED VIDEOS", desc: "Steamy, uncensored shower & bath video — instant private DM delivery." },
+        "8": { match: /^(friends nude|friends)$/i, name: "👯‍♀️ Double Trouble (Naughty Bestie Duo)", category: "💦 NAUGHTY SPECIALS", desc: "Two of us getting naughty together — rare uncensored special in your DMs." },
+        "9": { match: /^(surprise pack|surprise)$/i, name: "🤫 My Secret Folder (Private Mix)", category: "💦 NAUGHTY SPECIALS", desc: "Hand-picked mix of my hottest private favorites — instant DM delivery." },
+        "12": { match: /^(whole menu|full menu|all menu)$/i, name: "👑 Everything I've Ever Filmed (All-Access Vault)", category: "⭐ ALL-ACCESS BEST SELLERS", desc: "⭐ Ultimate fantasy — unlock my entire uncensored vault in one click." },
+        "PHOTO_PACK": { match: /photo pack/i, name: "💋 Just For Your Eyes (3 Uncensored Photo Sets)", category: "🎁 FANTASY BUNDLES", desc: "3 intimate uncensored photo sets together — instant private DM delivery." },
+        "VIDEO_PACK": { match: /video pack/i, name: "🔥 Late-Night Double Feature (2 Full Videos)", category: "🎁 FANTASY BUNDLES", desc: "2 full uncensored private videos together — instant private DM delivery." },
+        "VIP": { match: /vip pass/i, name: "👑 Inner Circle VIP Pass (30 Days)", category: "👑 VIP SUBSCRIPTION", desc: "30 days in my Inner Circle: -20% off everything, private drops & priority treats." }
+    };
+    const catUpgrade = {
+        "✨ PHOTOS": "💋 INTIMATE PHOTOS",
+        "🔥 VIDEOS": "🔥 UNCENSORED VIDEOS",
+        "💦 SPECIAL": "💦 NAUGHTY SPECIALS",
+        "🎁 BUNDLES": "🎁 FANTASY BUNDLES",
+        "⭐ BEST SELLERS": "⭐ ALL-ACCESS BEST SELLERS",
+        "👑 SUBSCRIPTION": "👑 VIP SUBSCRIPTION"
+    };
+    let updated = 0;
+    for (const [id, p] of Object.entries(memoryStats.products)) {
+        if (!p || p.archived) continue;
+        // IMPORTANT: Never touch p.link!
+        const rule = fantasyById[id];
+        const curName = String(p.name || "").trim();
+        if (rule && (forceAll || rule.match.test(curName))) {
+            p.name = rule.name;
+            p.category = rule.category;
+            p.desc = rule.desc;
+            updated++;
+            continue;
+        }
+        // Also upgrade technical names matched by text even if stored under a custom ID
+        let matchedByText = false;
+        for (const r of Object.values(fantasyById)) {
+            if (r.match.test(curName)) {
+                p.name = r.name;
+                p.category = r.category;
+                p.desc = r.desc;
+                updated++;
+                matchedByText = true;
+                break;
+            }
+        }
+        if (matchedByText) continue;
+        if (p.category && catUpgrade[p.category]) {
+            p.category = catUpgrade[p.category];
+            updated++;
+        }
+        if (forceAll && !/^[\u{1F300}-\u{1FAFF}]/u.test(curName) && p.price !== 'Custom') {
+            const cLow = String(p.category || '').toLowerCase();
+            const prefix = cLow.includes('video') ? '🔥 ' : (cLow.includes('bundle') ? '🎁 ' : '💋 ');
+            p.name = prefix + curName;
+            if (!p.desc || /high-quality|delivered instantly/i.test(p.desc)) {
+                p.desc = "Uncensored private treat — delivered discreetly straight to your DMs in seconds.";
+            }
+            updated++;
+        }
+    }
+    return updated;
+}
+
+// 💌 #6 Retention Engine: Afterglow DM (+15m), J+3 "Miss You" DM, & £50 Whale Favorite Reward
+function ensureRetentionConfig() {
+    if (!memoryStats.growth || typeof memoryStats.growth !== "object") {
+        memoryStats.growth = { winbacks: [], vipOffersSent: {}, lastDropKey: "", lastPurchaseAt: {}, lastFunnelAlertAt: 0 };
+    }
+    const def = {
+        afterglowEnabled: true,
+        afterglowDelayMinutes: 15,
+        afterglowDiscount: 25,
+        afterglowPromo: 'AFTERGLOW25',
+        missYouAutoEnabled: true,
+        missYouDays: 3,
+        missYouDiscount: 25,
+        missYouPromo: 'MISSYOU25',
+        whaleThreshold: 50,
+        whaleDiscount: 30,
+        whalePromo: 'FAVORITE30',
+        afterglowQueue: [],
+        lastMissYouAt: {},
+        activeFollowupUsers: {},
+        whalesRewarded: {},
+        stats: { afterglowSent: 0, afterglowBuyers: 0, afterglowRevenue: 0, missYouSent: 0, missYouBuyers: 0, missYouRevenue: 0, whalesRewarded: 0 }
+    };
+    if (!memoryStats.growth.retention || typeof memoryStats.growth.retention !== "object") {
+        memoryStats.growth.retention = JSON.parse(JSON.stringify(def));
+    }
+    const ret = memoryStats.growth.retention;
+    if (typeof ret.afterglowEnabled !== 'boolean') ret.afterglowEnabled = true;
+    ret.afterglowDelayMinutes = Math.min(180, Math.max(1, parseInt(ret.afterglowDelayMinutes || 15, 10) || 15));
+    ret.afterglowDiscount = Math.min(80, Math.max(5, parseInt(ret.afterglowDiscount || 25, 10) || 25));
+    ret.afterglowPromo = String(ret.afterglowPromo || 'AFTERGLOW25').trim().toUpperCase() || 'AFTERGLOW25';
+    if (typeof ret.missYouAutoEnabled !== 'boolean') ret.missYouAutoEnabled = true;
+    ret.missYouDays = Math.min(30, Math.max(1, parseInt(ret.missYouDays || 3, 10) || 3));
+    ret.missYouDiscount = Math.min(80, Math.max(5, parseInt(ret.missYouDiscount || 25, 10) || 25));
+    ret.missYouPromo = String(ret.missYouPromo || 'MISSYOU25').trim().toUpperCase() || 'MISSYOU25';
+    ret.whaleThreshold = Math.max(20, parseFloat(ret.whaleThreshold || 50) || 50);
+    ret.whaleDiscount = Math.min(80, Math.max(10, parseInt(ret.whaleDiscount || 30, 10) || 30));
+    ret.whalePromo = String(ret.whalePromo || 'FAVORITE30').trim().toUpperCase() || 'FAVORITE30';
+    if (!Array.isArray(ret.afterglowQueue)) ret.afterglowQueue = [];
+    if (!ret.lastMissYouAt || typeof ret.lastMissYouAt !== 'object') ret.lastMissYouAt = {};
+    if (!ret.activeFollowupUsers || typeof ret.activeFollowupUsers !== 'object') ret.activeFollowupUsers = {};
+    if (!ret.whalesRewarded || typeof ret.whalesRewarded !== 'object') ret.whalesRewarded = {};
+    if (!ret.stats || typeof ret.stats !== 'object') ret.stats = { afterglowSent: 0, afterglowBuyers: 0, afterglowRevenue: 0, missYouSent: 0, missYouBuyers: 0, missYouRevenue: 0, whalesRewarded: 0 };
+    return ret;
+}
+
+async function queueAfterglowAndWhaleCheck({ userId, username, itemSummary, amount }) {
+    try {
+        if (!userId) return;
+        const ret = ensureRetentionConfig();
+        const now = Date.now();
+        if (!memoryStats.growth.lastPurchaseAt) memoryStats.growth.lastPurchaseAt = {};
+        memoryStats.growth.lastPurchaseAt[userId] = now;
+
+        // 1) Attribute purchase if this buyer was recently touched by an Afterglow or J+3 Miss-You DM!
+        const fu = ret.activeFollowupUsers[userId];
+        if (fu && now > (fu.at || 0) && (now - fu.at) <= 7 * 24 * 60 * 60 * 1000) {
+            const val = Math.max(0, parseFloat(amount) || 0);
+            if (fu.type === 'afterglow') {
+                if (!fu.converted) {
+                    fu.converted = true;
+                    ret.stats.afterglowBuyers = (ret.stats.afterglowBuyers || 0) + 1;
+                    trackFunnel('afterglow_converted', { userId });
+                }
+                ret.stats.afterglowRevenue = Math.round(((ret.stats.afterglowRevenue || 0) + val) * 100) / 100;
+            } else if (fu.type === 'missyou') {
+                if (!fu.converted) {
+                    fu.converted = true;
+                    ret.stats.missYouBuyers = (ret.stats.missYouBuyers || 0) + 1;
+                    trackFunnel('miss_you_converted', { userId });
+                }
+                ret.stats.missYouRevenue = Math.round(((ret.stats.missYouRevenue || 0) + val) * 100) / 100;
+            }
+        }
+
+        // 2) Queue +15m Afterglow DM (deduplicate pending queue for same user)
+        if (ret.afterglowEnabled) {
+            ret.afterglowQueue = ret.afterglowQueue.filter(q => !(q && q.userId === userId && !q.sent));
+            ret.afterglowQueue.push({
+                userId,
+                username: username || 'handsome',
+                productName: itemSummary || 'your private treat',
+                queuedAt: now,
+                dueAt: now + (ret.afterglowDelayMinutes || 15) * 60 * 1000,
+                sent: false
+            });
+            if (ret.afterglowQueue.length > 250) ret.afterglowQueue = ret.afterglowQueue.slice(-250);
+        }
+
+        // 3) Check £50+ Whale / Secret Favorite Milestone!
+        const totalSpent = username && memoryStats.user_spending ? (parseFloat(memoryStats.user_spending[username]) || 0) : 0;
+        if (totalSpent >= ret.whaleThreshold && !ret.whalesRewarded[userId]) {
+            ret.whalesRewarded[userId] = now;
+            ret.stats.whalesRewarded = (ret.stats.whalesRewarded || 0) + 1;
+            if (!memoryStats.promo_codes) memoryStats.promo_codes = {};
+            memoryStats.promo_codes[ret.whalePromo] = { discount: ret.whaleDiscount, limit: 9999, used: (memoryStats.promo_codes[ret.whalePromo]?.used || 0), createdAt: new Date().toLocaleDateString('en-US') };
+            trackFunnel('whale_rewarded', { userId });
+            addActivity('sale', `👑 ${username} reached Secret Favorite tier (£${totalSpent.toFixed(0)}+)!`);
+            const u = await client.users.fetch(userId).catch(() => null);
+            if (u) {
+                const wTpl = (memoryStats.messages && memoryStats.messages.whale_favorite_dm) ||
+                    "🤫 **Psst {user}… can you keep a secret?** 💋\n\nYou're officially one of my **all-time favorite regulars** now.\n👑 Keep this private VIP code just between us: **`{promo}`** gives you **-{discount}% OFF** whenever you want a treat — plus priority attention if you ever ask for a **💌 Custom Video** 😘🔥";
+                await u.send(
+                    wTpl.replace(/\{user\}/g, username || u.username)
+                        .replace(/\{promo\}/g, ret.whalePromo)
+                        .replace(/\{discount\}/g, String(ret.whaleDiscount))
+                ).catch(() => {});
+            }
+        }
+    } catch (e) {}
+}
+
+async function triggerMissYouCampaign({ manual = false } = {}) {
+    const ret = ensureRetentionConfig();
+    const now = Date.now();
+    const minInactiveMs = (ret.missYouDays || 3) * 24 * 60 * 60 * 1000;
+    const cooldownMs = manual ? (24 * 60 * 60 * 1000) : (14 * 24 * 60 * 60 * 1000);
+
+    if (!memoryStats.promo_codes) memoryStats.promo_codes = {};
+    if (!memoryStats.promo_codes[ret.missYouPromo]) {
+        memoryStats.promo_codes[ret.missYouPromo] = { discount: ret.missYouDiscount, limit: 9999, used: 0, createdAt: new Date().toLocaleDateString('en-US') };
+    } else {
+        memoryStats.promo_codes[ret.missYouPromo].discount = ret.missYouDiscount;
+    }
+
+    // Build map of past buyers with userId + last product + last timestamp from recent_transactions & lastPurchaseAt
+    const buyerMap = new Map();
+    for (const tx of (memoryStats.recent_transactions || [])) {
+        if (!tx || !tx.userId) continue;
+        if (!buyerMap.has(tx.userId)) {
+            const parsedTime = tx.date ? new Date(tx.date).getTime() : 0;
+            buyerMap.set(tx.userId, {
+                userId: tx.userId,
+                username: tx.username || 'handsome',
+                lastProduct: tx.product || 'your last treat',
+                lastAt: (memoryStats.growth.lastPurchaseAt && memoryStats.growth.lastPurchaseAt[tx.userId]) || (isFinite(parsedTime) ? parsedTime : 0)
+            });
+        }
+    }
+
+    const tpl = (memoryStats.messages && memoryStats.messages.miss_you_dm) ||
+        "Hey {user}… you've been on my mind 😘💋\n\nI put together something even hotter than **{last_product}** and immediately thought of you 🔥\nI unlocked a private **-{discount}% OFF** treat (**`{promo}`**) just for you tonight — come open a private room in the shop whenever you're craving me 🤫✨";
+
+    let sent = 0;
+    const maxPerBatch = manual ? 40 : 5;
+    for (const b of buyerMap.values()) {
+        if (sent >= maxPerBatch) break;
+        const sinceBuy = b.lastAt ? (now - b.lastAt) : (manual ? minInactiveMs + 1 : 0);
+        if (!manual && sinceBuy < minInactiveMs) continue;
+        if (manual && b.lastAt && sinceBuy < 12 * 60 * 60 * 1000) continue; // skip people who literally just bought in last 12h
+        const lastSent = ret.lastMissYouAt[b.userId] || 0;
+        if (now - lastSent < cooldownMs) continue;
+
+        const user = await client.users.fetch(b.userId).catch(() => null);
+        if (!user) continue;
+        const ok = await user.send(
+            tpl.replace(/\{user\}/g, b.username || user.username)
+                .replace(/\{last_product\}/g, b.lastProduct || 'your last order')
+                .replace(/\{promo\}/g, ret.missYouPromo)
+                .replace(/\{discount\}/g, String(ret.missYouDiscount))
+        ).then(() => true).catch(() => false);
+
+        ret.lastMissYouAt[b.userId] = now;
+        if (ok) {
+            sent++;
+            ret.stats.missYouSent = (ret.stats.missYouSent || 0) + 1;
+            ret.activeFollowupUsers[b.userId] = { type: 'missyou', at: now, converted: false };
+            trackFunnel('miss_you_sent', { userId: b.userId });
+        }
+        await new Promise(r => setTimeout(r, 350));
+    }
+    if (sent > 0) {
+        if (manual) addActivity('sale', `💌 Sent "Miss You" VIP tease (-${ret.missYouDiscount}%) to ${sent} past buyer(s)`);
+        syncCloud();
+    }
+    return sent;
+}
+
+// Runs every 60s: precision Afterglow (+15m) DMs, Recurring Late-Night Craving Drops, & J+3 "Miss You" auto-DMs
+async function runRealtimeLustScheduler() {
+    if (global.nxLustTickRunning) return;
+    global.nxLustTickRunning = true;
+    try {
+        const now = Date.now();
+        let dirty = false;
+
+        // 1) Process due +15m Afterglow DMs
+        const ret = ensureRetentionConfig();
+        if (ret.afterglowEnabled && Array.isArray(ret.afterglowQueue) && ret.afterglowQueue.length) {
+            if (!memoryStats.promo_codes) memoryStats.promo_codes = {};
+            if (!memoryStats.promo_codes[ret.afterglowPromo]) {
+                memoryStats.promo_codes[ret.afterglowPromo] = { discount: ret.afterglowDiscount, limit: 9999, used: 0, createdAt: new Date().toLocaleDateString('en-US') };
+            }
+            const agTpl = (memoryStats.messages && memoryStats.messages.afterglow_dm) ||
+                "Hey {user}… did you enjoy **{product}** earlier, handsome? 😉💋\n\nDon't be shy — I unlocked a little **Part 2 treat** just for you for the next **2 hours**:\n🔥 Code **`{promo}`** gives you **-{discount}% OFF** anything else you've been eyeing tonight… come see me in a private shop room whenever you're ready 😘✨";
+
+            for (const item of ret.afterglowQueue) {
+                if (!item || item.sent || now < (item.dueAt || 0)) continue;
+                item.sent = true;
+                item.sentAt = now;
+                dirty = true;
+                // Skip if user already bought again after this item was queued!
+                const lastBuy = (memoryStats.growth.lastPurchaseAt && memoryStats.growth.lastPurchaseAt[item.userId]) || 0;
+                if (item.queuedAt && lastBuy > item.queuedAt + 30000) continue;
+
+                const u = await client.users.fetch(item.userId).catch(() => null);
+                if (u) {
+                    const ok = await u.send(
+                        agTpl.replace(/\{user\}/g, item.username || u.username)
+                            .replace(/\{product\}/g, item.productName || 'your private treat')
+                            .replace(/\{promo\}/g, ret.afterglowPromo)
+                            .replace(/\{discount\}/g, String(ret.afterglowDiscount))
+                    ).then(() => true).catch(() => false);
+                    if (ok) {
+                        ret.stats.afterglowSent = (ret.stats.afterglowSent || 0) + 1;
+                        ret.activeFollowupUsers[item.userId] = { type: 'afterglow', at: now, converted: false };
+                        trackFunnel('afterglow_sent', { userId: item.userId });
+                    }
+                }
+            }
+            ret.afterglowQueue = ret.afterglowQueue.filter(q => q && (!q.sent || now - (q.sentAt || now) < 24 * 60 * 60 * 1000)).slice(-200);
+        }
+
+        // 2) Precision-minute Recurring Late-Night Craving Drops + Expired Drop Cleanup
+        const lnd = ensureLateNightDropConfig();
+        if (lnd.activeDrop && !lnd.activeDrop.ended && now >= (lnd.activeDrop.expiresAt || 0)) {
+            lnd.activeDrop.ended = true;
+            dirty = true;
+            await refreshLateNightDropMessage(true).catch(() => {});
+        }
+        if (lnd.autoEnabled && Array.isArray(lnd.days) && lnd.days.length) {
+            const parts = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Brussels', weekday: 'short', hour: '2-digit', minute: '2-digit', hour12: false }).formatToParts(new Date());
+            const get = (t) => (parts.find(p => p.type === t) || {}).value || "";
+            const weekday = get('weekday');
+            const hour = parseInt(get('hour'), 10);
+            const minute = parseInt(get('minute'), 10);
+            if (lnd.days.includes(weekday)) {
+                const diffMins = (hour * 60 + minute) - ((lnd.hour || 23) * 60 + (lnd.minute || 0));
+                if (diffMins >= 0 && diffMins < 10) {
+                    const autoKey = `${getParisDateStr()}-${lnd.hour}:${lnd.minute}`;
+                    if (lnd.lastAutoRunKey !== autoKey) {
+                        lnd.lastAutoRunKey = autoKey;
+                        dirty = true;
+                        await launchLateNightDrop({ isAuto: true }).catch(err => {
+                            systemLog('WARN', 'GROWTH', `Auto Late-Night Drop failed: ${err.message}`);
+                        });
+                    }
+                }
+            }
+        }
+
+        // 3) Auto J+3 "Miss You" DMs (throttled to check once every 30 mins during evening hours 19h–23h Brussels)
+        if (ret.missYouAutoEnabled && now - (global.nxLastMissYouAutoCheck || 0) > 30 * 60 * 1000) {
+            const hParts = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Brussels', hour: '2-digit', hour12: false }).formatToParts(new Date());
+            const curH = parseInt((hParts.find(p => p.type === 'hour') || {}).value || '0', 10);
+            if (curH >= 19 && curH <= 23) {
+                global.nxLastMissYouAutoCheck = now;
+                await triggerMissYouCampaign({ manual: false }).catch(() => {});
+            }
+        }
+
+        if (dirty) syncCloud();
+    } catch (e) {} finally {
+        global.nxLustTickRunning = false;
+    }
 }
 function trackFunnel(event, extra = {}) {
     try {
@@ -621,8 +976,8 @@ function computeBestBalanceMatch(balance, userId, promoObj) {
     }
     if (memoryStats.mystery_box && memoryStats.mystery_box.enabled) {
         const mbRaw = parseFloat(memoryStats.mystery_box.price) || 15;
-        const mbPr = getEffectiveProductPrice('mystery_box', { name: '🎁 Mystery Box', price: String(mbRaw), category: 'MYSTERY' }, userId, promoObj);
-        items.push({ id: 'mystery_box', name: '🎁 Mystery Box', category: 'Feeling lucky? Win rare & legendary drops!', featured: false, isCustom: false, priceInfo: mbPr, isMystery: true });
+        const mbPr = getEffectiveProductPrice('mystery_box', { name: '🎰 Spin-Me Naughty Roulette', price: String(mbRaw), category: 'MYSTERY' }, userId, promoObj);
+        items.push({ id: 'mystery_box', name: '🎰 Spin-Me Naughty Roulette', category: 'Every spin wins a private treat — Rare & Vault Jackpots inside 🔥', featured: false, isCustom: false, priceInfo: mbPr, isMystery: true });
     }
 
     const numericBal = (balance !== Infinity && balance > 0) ? Math.round(balance * 100) / 100 : null;
@@ -765,18 +1120,29 @@ function buildSmartMenuPayload(state, userId, headerText = null) {
     pmenu.setMaxValues(Math.min(optCount, 10));
 
     const components = [new ActionRowBuilder().addComponents(pmenu)];
+    const quickRow = new ActionRowBuilder();
     let recText = '';
+    const mbItem = sortedItems.find(it => it.id === 'mystery_box');
+    const canAffordSpin = mbItem && mbItem.priceInfo && (state.balance === Infinity || (numericBal && numericBal + 0.005 >= mbItem.priceInfo.final));
+
+    if (state.spinIntent && canAffordSpin) {
+        quickRow.addComponents(
+            new ButtonBuilder()
+                .setCustomId('quick_spin_mystery')
+                .setLabel(`🎰 Spin Naughty Roulette Now (£${mbItem.priceInfo.final.toFixed(2).replace(/\.00$/, '')})`)
+                .setStyle(ButtonStyle.Danger)
+        );
+    }
+
     if (bestCombo && numericBal) {
         state.recommendedComboIds = bestCombo.ids;
         const comboNames = bestCombo.names.join(' + ');
         const shortBtnLabel = (`⚡ Spend Full Balance: ${comboNames} (£${bestCombo.total.toFixed(2)})`).substring(0, 80);
-        components.push(
-            new ActionRowBuilder().addComponents(
-                new ButtonBuilder()
-                    .setCustomId('quick_full_balance')
-                    .setLabel(shortBtnLabel)
-                    .setStyle(ButtonStyle.Success)
-            )
+        quickRow.addComponents(
+            new ButtonBuilder()
+                .setCustomId('quick_full_balance')
+                .setLabel(shortBtnLabel)
+                .setStyle(ButtonStyle.Success)
         );
         if (bestCombo.leftover <= 0.05) {
             recText = `\n💋 **Best way to spend 100% of your £${numericBal.toFixed(2)} (£0 wasted):** **${comboNames}** (**£${bestCombo.total.toFixed(2)}**) — tap the green 1-click button below or choose from the menu! 🔥`;
@@ -786,6 +1152,16 @@ function buildSmartMenuPayload(state, userId, headerText = null) {
     } else {
         state.recommendedComboIds = null;
     }
+
+    if (!state.spinIntent && canAffordSpin && !(bestCombo && bestCombo.ids && bestCombo.ids.length === 1 && bestCombo.ids[0] === 'mystery_box')) {
+        quickRow.addComponents(
+            new ButtonBuilder()
+                .setCustomId('quick_spin_mystery')
+                .setLabel(`🎰 Spin Roulette (£${mbItem.priceInfo.final.toFixed(2).replace(/\.00$/, '')})`)
+                .setStyle(ButtonStyle.Primary)
+        );
+    }
+    if (quickRow.components.length > 0) components.push(quickRow);
 
     const balLabel = state.balance === Infinity
         ? `${state.promo ? state.promo.discount : 100}% OFF`
@@ -878,7 +1254,7 @@ async function executeTicketCheckout(interaction, state, selectedIds, opts = {})
         for (const selected of state.cart) {
             let product = memoryStats.products[selected];
             if (selected === 'mystery_box' && memoryStats.mystery_box && memoryStats.mystery_box.enabled) {
-                product = { name: "🎁 Mystery Box", price: memoryStats.mystery_box.price || 15, category: "MYSTERY" };
+                product = { name: "🎰 Spin-Me Naughty Roulette", price: memoryStats.mystery_box.price || 15, category: "MYSTERY" };
             }
             if (!product || isArchivedProduct(product)) continue;
 
@@ -1018,6 +1394,10 @@ async function executeTicketCheckout(interaction, state, selectedIds, opts = {})
 
             if (selected === 'mystery_box' && memoryStats.mystery_box && memoryStats.mystery_box.enabled) {
                 isMysteryBox = true;
+                trackFunnel('mystery_spin', { userId: interaction.user.id });
+                const spinMsg = interaction.channel ? await interaction.channel.send(`🎰 **Spinning the Naughty Roulette…** 🍒 💎 🔥 *Hold your breath…*`).catch(() => null) : null;
+                await new Promise(r => setTimeout(r, 1100));
+
                 const roll = Math.random() * 100;
                 let accumulated = 0;
                 for (const tier of memoryStats.mystery_box.tiers || []) {
@@ -1032,23 +1412,41 @@ async function executeTicketCheckout(interaction, state, selectedIds, opts = {})
                     product = memoryStats.products[dropTier.productId];
                     resolvedId = dropTier.productId;
                     state.purchasedIds.push(resolvedId);
-                    await interaction.channel.send(`🎉 **MYSTERY BOX OPENED!**\nYou unboxed: **${product.name}** (${dropTier.tierName} Tier)! 🔥`).catch(() => {});
+                    const tName = String(dropTier.tierName || 'Special');
+                    const isRareOrJackpot = dropTier.announce || /rare|legendary|jackpot|epic|vault/i.test(tName);
+                    const revealTxt = isRareOrJackpot
+                        ? `🎰💥 **JACKPOT / ${tName.toUpperCase()} HIT!** 🔥\nYou spun the **Naughty Roulette** and landed on **${product.name}** (**${tName} Tier**)! Check your private DMs right now 😘💋`
+                        : `🎰✨ **NAUGHTY ROULETTE WIN!** 🔥\nYou landed on **${product.name}** (**${tName} Tier**)! Sent privately straight to your DMs 😘`;
+                    if (spinMsg) await spinMsg.edit(revealTxt).catch(() => {});
+                    else if (interaction.channel) await interaction.channel.send(revealTxt).catch(() => {});
 
-                    if (dropTier.announce) {
+                    // 100% Anonymous FOMO Proof in #shop on Rare / Legendary / Announced wins (NEVER reveals buyer name!)
+                    if (isRareOrJackpot && memoryStats.settings?.mystery_anon_fomo !== false) {
+                        trackFunnel('mystery_jackpot', { userId: interaction.user.id });
                         try {
                             const shopChan = await client.channels.fetch(SHOP_CHANNEL_ID).catch(() => null);
                             if (shopChan) {
+                                const mbPriceShow = memoryStats.mystery_box.price || 15;
+                                const fomoRow = new ActionRowBuilder().addComponents(
+                                    new ButtonBuilder().setCustomId('spin_mystery_roulette').setLabel(`🎰 Spin Roulette (£${mbPriceShow})`).setStyle(ButtonStyle.Danger),
+                                    new ButtonBuilder().setCustomId('open_shop_channel').setLabel('📩 Redeem Code').setStyle(ButtonStyle.Success)
+                                );
                                 const embed = new EmbedBuilder()
                                     .setColor('#ec4899')
-                                    .setTitle('🎲 MYSTERY BOX JACKPOT!')
-                                    .setDescription(`Someone just spun the **🎁 Mystery Box** and unlocked a **${dropTier.tierName}** treat: **${product.name}** in their private DMs! 🔥🤫\n\nFeeling lucky tonight? Tap **📩 Redeem Code** to try yours!`);
-                                await shopChan.send({ embeds: [embed] }).catch(() => {});
+                                    .setTitle('🎰 NAUGHTY ROULETTE — BIG WIN UNLOCKED! 🔥')
+                                    .setDescription(`Someone just spun the **£${mbPriceShow} Spin-Me Naughty Roulette** and unlocked a **${tName}** fantasy:\n\n💎 **${product.name}** *(delivered 100% privately in their DMs)* 🤫💋\n\nFeeling lucky tonight? Tap **🎰 Spin Roulette** below to test your luck!`)
+                                    .setFooter({ text: '🔒 100% Anonymous • Instant Private DM Delivery' });
+                                await shopChan.send({ embeds: [embed], components: [fomoRow] }).catch(() => {});
                             }
                         } catch (e) {}
                     }
                 } else {
                     product = Object.values(memoryStats.products || {}).find(p => p && !p.archived && !p.isBundle) || null;
-                    if (product) await interaction.channel.send(`🎉 **MYSTERY BOX OPENED!**\nYou unboxed: **${product.name}**!`).catch(() => {});
+                    if (product) {
+                        const fallbackTxt = `🎰✨ **NAUGHTY ROULETTE WIN!**\nYou landed on **${product.name}** — sent privately to your DMs! 😘`;
+                        if (spinMsg) await spinMsg.edit(fallbackTxt).catch(() => {});
+                        else if (interaction.channel) await interaction.channel.send(fallbackTxt).catch(() => {});
+                    }
                 }
             } else {
                 product = memoryStats.products[selected];
@@ -1110,6 +1508,12 @@ async function executeTicketCheckout(interaction, state, selectedIds, opts = {})
             recordLateNightDropConversion({
                 userId: interaction.user.id,
                 promoName: state.promo ? state.promo.name : null,
+                amount: state.cartTotal
+            });
+            await queueAfterglowAndWhaleCheck({
+                userId: interaction.user.id,
+                username: interaction.user.username,
+                itemSummary: paidItemsSummary || 'your private treat',
                 amount: state.cartTotal
             });
         }
@@ -1473,6 +1877,25 @@ function applySalesGrowthDefaults() {
         memoryStats.promo_codes["UPGRADE25"] = { discount: 25, limit: 9999, used: 0, createdAt: new Date().toLocaleDateString('en-US') };
         changed = true;
     }
+    if (!memoryStats.promo_codes["AFTERGLOW25"]) {
+        memoryStats.promo_codes["AFTERGLOW25"] = { discount: 25, limit: 9999, used: 0, createdAt: new Date().toLocaleDateString('en-US') };
+        changed = true;
+    }
+    if (!memoryStats.promo_codes["MISSYOU25"]) {
+        memoryStats.promo_codes["MISSYOU25"] = { discount: 25, limit: 9999, used: 0, createdAt: new Date().toLocaleDateString('en-US') };
+        changed = true;
+    }
+    if (!memoryStats.promo_codes["FAVORITE30"]) {
+        memoryStats.promo_codes["FAVORITE30"] = { discount: 30, limit: 9999, used: 0, createdAt: new Date().toLocaleDateString('en-US') };
+        changed = true;
+    }
+    // 10) One-time Fantasy Catalog Makeover (keeps all product.link URLs 100% untouched!)
+    if (!memoryStats.settings) memoryStats.settings = { invite_reward_threshold: 10, maintenance: { active: false, endsAt: 0, channelId: "" } };
+    if (!memoryStats.settings.fantasy_catalog_v1) {
+        const renamed = applyFantasyCatalogMakeover(false);
+        memoryStats.settings.fantasy_catalog_v1 = true;
+        if (renamed > 0) changed = true;
+    }
 
     if (changed) {
         systemLog('INFO', 'GROWTH', `Sales growth defaults applied (archived dead items, bundles, upsells, mystery tiers, referral fix${downgraded ? `, ${downgraded} promos downgraded to 30%` : ""}).`);
@@ -1736,7 +2159,10 @@ function ensureMemoryInitialized() {
                 order_number_hint: "Oops, `{code}` is your order number, not the code itself! 😊\nOpen your order → tap **Show key / Reveal code** → copy that code and send it here 💛",
                 promo_needs_voucher: "🎟️ Nice! Your **-{discount}%** promo (`{code}`) is saved 🎉\nNow send your **Rewarble code** here and the discount will apply automatically 💛",
                 shop_ticket_boost: "Hey {user}… don't leave me waiting in here all alone 😘🔥\n\nI slipped a private little treat into your room just for right now:\n💋 Code **{promo}** gives you **-{discount}% OFF** everything — my **📸 Photo Pack (£10 → £7.50)**, **🔥 {featured}**, or a naughty **🎁 Mystery Box**!\n\nJust drop your **Rewarble code** right here (your **-{discount}%** is already unlocked for you!) and I'll send everything straight to your DMs in seconds 💛✨",
-                late_night_drop: "🌙 **Still awake?** I couldn't sleep either… 😘🔥\n\nFirst **{spots} guys** to claim a private room tonight unlock **-{discount}% OFF** everything — including **{product}** (**£{orig_price} → £{price}**)!\n\n💋 Code **{promo}** is unlocked automatically when you tap **Claim My Spot** below — 100% private, instant DM delivery 🤫✨"
+                late_night_drop: "🌙 **Still awake?** I couldn't sleep either… 😘🔥\n\nFirst **{spots} guys** to claim a private room tonight unlock **-{discount}% OFF** everything — including **{product}** (**£{orig_price} → £{price}**)!\n\n💋 Code **{promo}** is unlocked automatically when you tap **Claim My Spot** below — 100% private, instant DM delivery 🤫✨",
+                afterglow_dm: "Hey {user}… did you enjoy **{product}** earlier, handsome? 😉💋\n\nDon't be shy — I unlocked a little **Part 2 treat** just for you for the next **2 hours**:\n🔥 Code **`{promo}`** gives you **-{discount}% OFF** anything else you've been eyeing tonight… come see me in a private shop room whenever you're ready 😘✨",
+                miss_you_dm: "Hey {user}… you've been on my mind 😘💋\n\nI put together something even hotter than **{last_product}** and immediately thought of you 🔥\nI unlocked a private **-{discount}% OFF** treat (**`{promo}`**) just for you tonight — come open a private room in the shop whenever you're craving me 🤫✨",
+                whale_favorite_dm: "🤫 **Psst {user}… can you keep a secret?** 💋\n\nYou're officially one of my **all-time favorite regulars** now.\n👑 Keep this private VIP code just between us: **`{promo}`** gives you **-{discount}% OFF** whenever you want a treat — plus priority attention if you ever ask for a **💌 Custom Video** 😘🔥"
             };
             if (!memoryStats.messages) memoryStats.messages = { ...defaultMessages };
             else {
@@ -2185,6 +2611,7 @@ function ensureMemoryInitialized() {
             if (!memoryStats.growth.lastPurchaseAt) memoryStats.growth.lastPurchaseAt = {};
             ensureTicketBoostStats();
             ensureLateNightDropConfig();
+            ensureRetentionConfig();
             if (!memoryStats.mystery_box || typeof memoryStats.mystery_box !== "object") memoryStats.mystery_box = { enabled: true, price: 15, tiers: [] };
             // One-time sales growth migration (idempotent)
             try { applySalesGrowthDefaults(); } catch (e) { systemLog('WARN', 'GROWTH', 'Growth migration skipped: ' + e.message); }
@@ -2333,6 +2760,19 @@ function validateAndSanitizeSchema(data) {
     if (!Array.isArray(sanitized.growth.lateNightDrop.days)) sanitized.growth.lateNightDrop.days = ['Thu', 'Fri', 'Sat', 'Sun', 'Mon'];
     if (!sanitized.growth.lateNightDrop.stats || typeof sanitized.growth.lateNightDrop.stats !== 'object') {
         sanitized.growth.lateNightDrop.stats = { dropsLaunched: 0, spotsClaimed: 0, buyersConverted: 0, revenueGenerated: 0 };
+    }
+    if (!sanitized.growth.retention || typeof sanitized.growth.retention !== 'object') {
+        sanitized.growth.retention = {
+            afterglowEnabled: true, afterglowDelayMinutes: 15, afterglowDiscount: 25, afterglowPromo: 'AFTERGLOW25',
+            missYouAutoEnabled: true, missYouDays: 3, missYouDiscount: 25, missYouPromo: 'MISSYOU25',
+            whaleThreshold: 50, whaleDiscount: 30, whalePromo: 'FAVORITE30',
+            afterglowQueue: [], lastMissYouAt: {}, activeFollowupUsers: {}, whalesRewarded: {},
+            stats: { afterglowSent: 0, afterglowBuyers: 0, afterglowRevenue: 0, missYouSent: 0, missYouBuyers: 0, missYouRevenue: 0, whalesRewarded: 0 }
+        };
+    }
+    if (!Array.isArray(sanitized.growth.retention.afterglowQueue)) sanitized.growth.retention.afterglowQueue = [];
+    if (!sanitized.growth.retention.stats || typeof sanitized.growth.retention.stats !== 'object') {
+        sanitized.growth.retention.stats = { afterglowSent: 0, afterglowBuyers: 0, afterglowRevenue: 0, missYouSent: 0, missYouBuyers: 0, missYouRevenue: 0, whalesRewarded: 0 };
     }
     if (!sanitized.mystery_box || typeof sanitized.mystery_box !== 'object') sanitized.mystery_box = { enabled: true, price: 15, tiers: [] };
     
@@ -2727,7 +3167,7 @@ function buildAiAnalyticsExport() {
     L.push('');
     const funnelTotal = (st.funnel && st.funnel.total) || {};
     const funnelReasons = (st.funnel && st.funnel.failedReasons) || {};
-    const funnelSteps = ['ticket_opened', 'code_attempted', 'code_validated', 'code_failed', 'menu_shown', 'product_selected', 'full_balance_1click', 'dirty_upgrade_offered', 'dirty_upgrade_accepted', 'checkout_completed', 'delivered', 'upsell_offered', 'upsell_accepted', 'review_submitted', 'ticket_reminded', 'winback_sent', 'ticket_boost_sent', 'ticket_boost_converted', 'late_night_drop_launched', 'late_night_drop_claimed', 'late_night_drop_converted', 'vip_offer_sent', 'drop_announced'];
+    const funnelSteps = ['ticket_opened', 'code_attempted', 'code_validated', 'code_failed', 'menu_shown', 'product_selected', 'full_balance_1click', 'mystery_spin', 'mystery_jackpot', 'custom_modal_submitted', 'dirty_upgrade_offered', 'dirty_upgrade_accepted', 'checkout_completed', 'delivered', 'upsell_offered', 'upsell_accepted', 'afterglow_sent', 'afterglow_converted', 'miss_you_sent', 'miss_you_converted', 'whale_rewarded', 'review_submitted', 'ticket_reminded', 'winback_sent', 'ticket_boost_sent', 'ticket_boost_converted', 'late_night_drop_launched', 'late_night_drop_claimed', 'late_night_drop_converted', 'vip_offer_sent', 'drop_announced'];
     table(['Étape', 'Total'], funnelSteps.map(s => [s, num(funnelTotal[s])]));
     L.push('Raisons d\'échec de code : ' + (Object.keys(funnelReasons).length ? Object.entries(funnelReasons).map(([k, v]) => k + ' = ' + v).join(', ') : '—') + '.');
     L.push('');
@@ -3552,10 +3992,20 @@ async function sendShopSetup(channel, templateOverride = null) {
     }
     
     buyRows = buyRows.slice(0, 4);
+    const mbEnabled = !!(memoryStats.mystery_box && memoryStats.mystery_box.enabled);
+    const mbPriceLabel = (memoryStats.mystery_box && memoryStats.mystery_box.price) ? memoryStats.mystery_box.price : 15;
     const rowActions = new ActionRowBuilder().addComponents(
-        new ButtonBuilder().setCustomId('open_shop_channel').setLabel('📩 Redeem Code').setStyle(ButtonStyle.Success),
-        new ButtonBuilder().setCustomId('get_referral_link').setLabel('🔗 Get Referral Link').setStyle(ButtonStyle.Primary),
-        new ButtonBuilder().setCustomId('open_support_ticket').setLabel('🎧 Need Support?').setStyle(ButtonStyle.Secondary)
+        new ButtonBuilder().setCustomId('open_shop_channel').setLabel('📩 Redeem Code').setStyle(ButtonStyle.Success)
+    );
+    if (mbEnabled) {
+        rowActions.addComponents(
+            new ButtonBuilder().setCustomId('spin_mystery_roulette').setLabel(`🎰 Spin Roulette (£${mbPriceLabel})`).setStyle(ButtonStyle.Danger)
+        );
+    }
+    rowActions.addComponents(
+        new ButtonBuilder().setCustomId('open_custom_modal').setLabel('💌 Custom Video').setStyle(ButtonStyle.Primary),
+        new ButtonBuilder().setCustomId('get_referral_link').setLabel('🔗 Referral (-30%)').setStyle(ButtonStyle.Secondary),
+        new ButtonBuilder().setCustomId('open_support_ticket').setLabel('🎧 Support').setStyle(ButtonStyle.Secondary)
     );
     
     const componentsToSend = [...buyRows, rowActions];
@@ -3638,7 +4088,13 @@ async function sendShopSetup(channel, templateOverride = null) {
             shopEmbed.addFields({ name: `💋 ${catName}`, value: '> ' + items.join('\n> '), inline: true });
             isFirst = false;
         }
-        shopEmbed.addFields({ name: '━━━━━━━━━━━━━━━━━━━━━━\n🔥 Unlock Yours in 60 Seconds:', value: '> **1.** Grab a voucher with any **💳 Buy** button below.\n> **2.** Tap **📩 Redeem Code** to open our private room.\n> **3.** Send your code & pick your treat — delivered privately to your **DMs** in seconds! 😘\n\n💛 *Need anything? Our team takes care of you privately — 100% guaranteed.*' });
+        if (mbEnabled) {
+            shopEmbed.addFields({
+                name: `🎰 SPIN-ME NAUGHTY ROULETTE — £${mbPriceLabel}`,
+                value: `> 🔥 **Every spin wins an instant private treat** — with a shot at **Rare Specials & the All-Access Vault**!\n> 🤫 Tap **🎰 Spin Roulette (£${mbPriceLabel})** below *(100% anonymous)* — or tap **💌 Custom Video** to request your own fantasy!`
+            });
+        }
+        shopEmbed.addFields({ name: '━━━━━━━━━━━━━━━━━━━━━━\n🔥 Unlock Yours in 60 Seconds:', value: '> **1.** Grab a voucher with any **💳 Buy** button below.\n> **2.** Tap **📩 Redeem Code** *(or **🎰 Spin Roulette** / **💌 Custom Video**)*.\n> **3.** Send your code & pick your treat — delivered privately to your **DMs** in seconds! 😘\n\n💛 *Need anything? Our team takes care of you privately — 100% guaranteed.*' });
         shopEmbed.setFooter({ text: '💋 100% Private • Instant DM Delivery • Discreet & Safe' });
     }
     else {
@@ -3651,6 +4107,12 @@ async function sendShopSetup(channel, templateOverride = null) {
             if (!isFirst && items.length > 0) shopEmbed.addFields({ name: '\u200B', value: '\u200B' });
             shopEmbed.addFields({ name: catName, value: '> ' + items.join('\n> '), inline: true });
             isFirst = false;
+        }
+        if (mbEnabled) {
+            shopEmbed.addFields({
+                name: `🎰 Spin-Me Naughty Roulette — £${mbPriceLabel}`,
+                value: `> 🎲 Every spin wins a private treat — with a chance at **Rare & Vault Jackpot** drops! Tap **🎰 Spin Roulette** or **💌 Custom Video** below.`
+            });
         }
         shopEmbed.addFields({ name: '━━━━━━━━━━━━━━━━━━━━━━\n🛒 How it works:', value: '> **1.** Grab a voucher with the **💳 Buy** buttons below.\n> **2.** Tap **📩 Redeem Code** and send your code.\n> **3.** Pick what you want — it goes straight to your **DMs**! 🚀\n\n💛 *Any issue? We fix it for free. Invite friends for a **30% reward**!*' });
         shopEmbed.setFooter({ text: 'Instant DM delivery • Friendly support anytime 💛' });
@@ -3710,6 +4172,8 @@ client.once('ready', async () => {
     setInterval(checkSubscriptions, 60 * 60 * 1000);
     setInterval(runGrowthJobs, 60 * 60 * 1000);
     setTimeout(runGrowthJobs, 60 * 1000);
+    setInterval(runRealtimeLustScheduler, 60 * 1000);
+    setTimeout(runRealtimeLustScheduler, 25 * 1000);
 
     const intervalHrs = memoryStats.bot_config?.backup_interval || 12;
     systemLog('INFO', 'SYSTEM', `Backup Scheduler initialized: Every ${intervalHrs} hours.`);
@@ -3863,6 +4327,88 @@ client.on('interactionCreate', async (interaction) => {
 
             return await interaction.reply({ content: "✅ **Thank you so much!** 💛 Your review has been submitted to our team for moderation.", ephemeral: true }).catch(()=>{});
         }
+
+        // --- 💌 #7 EXPRESS 3-CLICK CUSTOM FANTASY MODAL SUBMIT ---
+        if (interaction.isModalSubmit() && interaction.customId === 'submit_custom_fantasy') {
+            if (memoryStats.blacklist && memoryStats.blacklist.includes(interaction.user.id)) {
+                return await interaction.reply({ content: "❌ You do not have access to this service.", ephemeral: true }).catch(() => {});
+            }
+            await interaction.deferReply({ flags: 64 }).catch(() => {});
+            const vibe = (interaction.fields.getTextInputValue('custom_vibe') || '').trim();
+            const sayName = (interaction.fields.getTextInputValue('custom_name') || '').trim() || 'Not specified (optional)';
+            const budgetRaw = (interaction.fields.getTextInputValue('custom_budget') || '').trim() || '£50';
+
+            if (!Array.isArray(memoryStats.custom_requests)) memoryStats.custom_requests = [];
+            const reqSummary = `💌 Custom (${budgetRaw}) — ${vibe.substring(0, 90)}${sayName && sayName !== 'Not specified (optional)' ? ` [Say: "${sayName.substring(0, 30)}"]` : ''}`;
+            memoryStats.custom_requests.unshift({
+                id: Date.now().toString() + Math.floor(Math.random() * 1000),
+                username: interaction.user.username,
+                userId: interaction.user.id,
+                product: reqSummary,
+                vibe,
+                sayName,
+                budget: budgetRaw,
+                status: 'todo',
+                date: new Date().toLocaleString('en-US')
+            });
+            trackFunnel('custom_modal_submitted', { userId: interaction.user.id });
+            addActivity('ticket', `💌 Custom Fantasy requested by ${interaction.user.username} (${budgetRaw})`);
+            notifyAdminPhone('NEW CUSTOM FANTASY', `💌 ${interaction.user.username} (${budgetRaw})\n${vibe.substring(0, 120)}`);
+
+            // Open or locate private shop-* room so they can chat & pay seamlessly!
+            let privChan = null;
+            if (interaction.guild) {
+                const rawName = interaction.user.username.toLowerCase().replace(/[^a-z0-9]/g, '');
+                const sanitizedName = rawName.length > 0 ? rawName : interaction.user.id;
+                privChan = interaction.guild.channels.cache.find(c => c.name === `shop-${sanitizedName}`) || null;
+                if (!privChan) {
+                    const chOpts = {
+                        name: `shop-${sanitizedName}`,
+                        type: ChannelType.GuildText,
+                        permissionOverwrites: [
+                            { id: interaction.guild.id, deny: ['ViewChannel'], type: 0 },
+                            { id: interaction.user.id, allow: ['ViewChannel', 'SendMessages', 'ReadMessageHistory'], type: 1 },
+                            { id: client.user.id, allow: ['ViewChannel', 'SendMessages', 'ManageChannels'], type: 1 }
+                        ]
+                    };
+                    privChan = await nxCreateTicketChannel(interaction.guild, chOpts, CATEGORY_CUSTOMER_ID, '🛒 CUSTOMER').catch(() => null);
+                    if (privChan) {
+                        if (!memoryStats.analytics) memoryStats.analytics = { tickets_opened: 0, hourly_sales: Array(24).fill(0) };
+                        memoryStats.analytics.tickets_opened = (memoryStats.analytics.tickets_opened || 0) + 1;
+                        channelStates.set(privChan.id, { validated: false, processing: false, promo: null, redeemed: false, cart: [], cartItems: [], cartTotal: 0, balance: 0, openedAt: Date.now(), userId: interaction.user.id, username: interaction.user.username });
+                    }
+                }
+                if (privChan) {
+                    const hasBuyLinks = Object.values(memoryStats.buy_links || {}).some(l => l && l.url);
+                    const cRow = new ActionRowBuilder();
+                    if (hasBuyLinks) cRow.addComponents(new ButtonBuilder().setCustomId('need_a_code').setLabel('💳 Grab a Voucher Code').setStyle(ButtonStyle.Success));
+                    cRow.addComponents(
+                        new ButtonBuilder().setCustomId('open_support_ticket').setLabel('🎧 Questions').setStyle(ButtonStyle.Secondary),
+                        new ButtonBuilder().setCustomId('request_close_ticket').setLabel('🔒 Close').setStyle(ButtonStyle.Danger)
+                    );
+                    const cEmbed = new EmbedBuilder()
+                        .setColor('#ec4899')
+                        .setTitle('💌 Private Custom Fantasy Request Received!')
+                        .setDescription(`Ooh <@${interaction.user.id}>… I love this idea 😘🔥\n\n**✨ Fantasy / Outfit:** ${vibe}\n**🗣️ Whisper your name:** ${sayName}\n**💎 Selected Tier:** ${budgetRaw}\n\n💛 **What happens next:**\n1️⃣ Our team has been notified privately right now.\n2️⃣ Grab a matching **Rewarble voucher** *(tap **💳 Grab a Voucher Code** below)* and send it here when ready — or drop any extra details right in this private room! 🤫✨`)
+                        .setFooter({ text: '🔒 100% Private & Discreet • VIP Custom Priority' });
+                    await privChan.send({ content: `<@${interaction.user.id}>`, embeds: [cEmbed], components: [cRow] }).catch(() => {});
+                }
+            }
+
+            try {
+                const adminUser = await client.users.fetch(ADMIN_DISCORD_ID).catch(() => null);
+                if (adminUser) {
+                    await adminUser.send(`💌 **NEW CUSTOM VIDEO REQUEST**\n👤 **Client:** ${interaction.user.username} (<@${interaction.user.id}>)\n💎 **Budget:** ${budgetRaw}\n✨ **Fantasy:** ${vibe}\n🗣️ **Say Name:** ${sayName}${privChan ? `\n🔗 **Room:** <#${privChan.id}>` : ''}`).catch(() => {});
+                }
+            } catch (e) {}
+
+            syncCloud();
+            return await interaction.editReply({
+                content: privChan
+                    ? `💌 **Got your custom fantasy!** 😘 Head to your private room <#${privChan.id}> — everything is saved and 100% discreet! ✨`
+                    : `💌 **Got your custom fantasy!** 😘 Our team has received your request privately and will take care of you right away! ✨`
+            }).catch(() => {});
+        }
         // ------------------------------------
 
         if (interaction.isButton()) {
@@ -3914,6 +4460,7 @@ client.on('interactionCreate', async (interaction) => {
                 logStat('revenue', price, { username: interaction.user.username, userId: interaction.user.id, productId: upsellId, productName: product.name });
                 recordTicketBoostPurchase({ userId: interaction.user.id, username: interaction.user.username, channelId: interaction.channel ? interaction.channel.id : null, amount: price, itemSummary: product.name, isUpsell: true });
                 recordLateNightDropConversion({ userId: interaction.user.id, promoName: state.promo ? state.promo.name : null, amount: price });
+                await queueAfterglowAndWhaleCheck({ userId: interaction.user.id, username: interaction.user.username, itemSummary: product.name, amount: price });
                 trackFunnel('upsell_accepted', { userId: interaction.user.id });
                 const deliveredOk = await deliverProductToUser(interaction.user, interaction.channel, upsellId, product);
                 if (deliveredOk) {
@@ -3941,6 +4488,118 @@ client.on('interactionCreate', async (interaction) => {
                 trackFunnel('full_balance_1click', { userId: interaction.user.id });
                 await executeTicketCheckout(interaction, state, comboIds, { mode: 'quick_full_balance' });
                 return;
+            }
+
+            // --- 🎰 #5 1-CLICK "SPIN NAUGHTY ROULETTE" INSIDE TICKET ---
+            if (interaction.customId === 'quick_spin_mystery') {
+                const state = interaction.channel ? channelStates.get(interaction.channel.id) : null;
+                if (!state || state.validated || state.processing) {
+                    return interaction.reply({ content: "❌ Order already completed or in progress! 💛", ephemeral: true }).catch(() => {});
+                }
+                if (!memoryStats.mystery_box || !memoryStats.mystery_box.enabled) {
+                    return interaction.reply({ content: "❌ The Naughty Roulette is temporarily paused — pick any treat from the menu above! 💛", ephemeral: true }).catch(() => {});
+                }
+                state.processing = true;
+                trackFunnel('product_selected', { userId: interaction.user.id });
+                await executeTicketCheckout(interaction, state, ['mystery_box'], { mode: 'quick_spin_mystery' });
+                return;
+            }
+
+            // --- 💌 #7 OPEN 3-CLICK CUSTOM FANTASY MODAL FROM SHOP PANEL ---
+            if (interaction.customId === 'open_custom_modal') {
+                const modal = new ModalBuilder()
+                    .setCustomId('submit_custom_fantasy')
+                    .setTitle('💌 Request Your Custom Fantasy');
+                const vibeInput = new TextInputBuilder()
+                    .setCustomId('custom_vibe')
+                    .setLabel('1. Outfit, Pose or Fantasy Vibe')
+                    .setPlaceholder('e.g. Black lace lingerie, bedroom mirror tease, oil / shower POV…')
+                    .setStyle(TextInputStyle.Paragraph)
+                    .setRequired(true)
+                    .setMaxLength(400);
+                const nameInput = new TextInputBuilder()
+                    .setCustomId('custom_name')
+                    .setLabel('2. Should I whisper your name? (optional)')
+                    .setPlaceholder('Leave blank for no name, or write the name/nickname you want!')
+                    .setStyle(TextInputStyle.Short)
+                    .setRequired(false)
+                    .setMaxLength(50);
+                const budgetInput = new TextInputBuilder()
+                    .setCustomId('custom_budget')
+                    .setLabel('3. Budget (£30 Photo/Clip • £50 Full • £100 VIP)')
+                    .setPlaceholder('£30, £50, or £100')
+                    .setValue('£50')
+                    .setStyle(TextInputStyle.Short)
+                    .setRequired(true)
+                    .setMaxLength(30);
+                modal.addComponents(
+                    new ActionRowBuilder().addComponents(vibeInput),
+                    new ActionRowBuilder().addComponents(nameInput),
+                    new ActionRowBuilder().addComponents(budgetInput)
+                );
+                trackFunnel('custom_modal_opened', { userId: interaction.user.id });
+                return await interaction.showModal(modal).catch(() => {});
+            }
+
+            // --- 🎰 #5 SHOP PANEL "SPIN ROULETTE (£15)" BUTTON ---
+            if (interaction.customId === 'spin_mystery_roulette') {
+                if (!interaction.guild) return;
+                if (!memoryStats.mystery_box || !memoryStats.mystery_box.enabled) {
+                    return interaction.reply({ content: "❌ The Naughty Roulette is resting right now — tap **📩 Redeem Code** to browse the full menu! 💛", ephemeral: true }).catch(() => {});
+                }
+                await interaction.deferReply({ flags: 64 }).catch(() => {});
+                const mbPrice = memoryStats.mystery_box.price || 15;
+                const tiersPreview = (memoryStats.mystery_box.tiers || [])
+                    .slice(0, 4)
+                    .map(t => {
+                        const p = memoryStats.products && memoryStats.products[t.productId];
+                        return `• **${t.tierName || 'Treat'}** (${t.chance}%): ${p ? p.name : 'Secret Treat'}`;
+                    })
+                    .join('\n');
+
+                const rawName = interaction.user.username.toLowerCase().replace(/[^a-z0-9]/g, '');
+                const sanitizedName = rawName.length > 0 ? rawName : interaction.user.id;
+                let spinCh = interaction.guild.channels.cache.find(c => c.name === `shop-${sanitizedName}`) || null;
+                if (!spinCh) {
+                    const chOpts = {
+                        name: `shop-${sanitizedName}`,
+                        type: ChannelType.GuildText,
+                        permissionOverwrites: [
+                            { id: interaction.guild.id, deny: ['ViewChannel'], type: 0 },
+                            { id: interaction.user.id, allow: ['ViewChannel', 'SendMessages', 'ReadMessageHistory'], type: 1 },
+                            { id: client.user.id, allow: ['ViewChannel', 'SendMessages', 'ManageChannels'], type: 1 }
+                        ]
+                    };
+                    spinCh = await nxCreateTicketChannel(interaction.guild, chOpts, CATEGORY_CUSTOMER_ID, '🛒 CUSTOMER').catch(() => null);
+                    if (spinCh) {
+                        if (!memoryStats.analytics) memoryStats.analytics = { tickets_opened: 0, hourly_sales: Array(24).fill(0) };
+                        memoryStats.analytics.tickets_opened = (memoryStats.analytics.tickets_opened || 0) + 1;
+                        trackFunnel('ticket_opened', { userId: interaction.user.id });
+                    }
+                }
+                if (!spinCh) {
+                    return interaction.editReply({ content: "❌ Could not open your private Roulette room right now — please tap **📩 Redeem Code**!" }).catch(() => {});
+                }
+                let st = channelStates.get(spinCh.id);
+                if (!st) {
+                    st = { validated: false, processing: false, promo: null, redeemed: false, cart: [], cartItems: [], cartTotal: 0, balance: 0, openedAt: Date.now(), userId: interaction.user.id, username: interaction.user.username, spinIntent: true };
+                    channelStates.set(spinCh.id, st);
+                } else {
+                    st.spinIntent = true;
+                }
+                const hasBuyLinks = Object.values(memoryStats.buy_links || {}).some(l => l && l.url);
+                const rRow = new ActionRowBuilder();
+                if (hasBuyLinks) rRow.addComponents(new ButtonBuilder().setCustomId('need_a_code').setLabel(`💳 Grab a £${mbPrice} Voucher`).setStyle(ButtonStyle.Success));
+                rRow.addComponents(
+                    new ButtonBuilder().setCustomId('help_find_key').setLabel("🔑 Where's my code?").setStyle(ButtonStyle.Primary),
+                    new ButtonBuilder().setCustomId('request_close_ticket').setLabel('🔒 Close').setStyle(ButtonStyle.Danger)
+                );
+                await spinCh.send({
+                    content: `🎰 **Welcome to your private Naughty Roulette room, <@${interaction.user.id}>!** 🔥🤫\n\nEvery **£${mbPrice}** spin unlocks an **instant private treat** straight to your DMs — 100% anonymous!\n${tiersPreview ? `\n💎 **What's inside the wheel:**\n${tiersPreview}\n` : ''}\n👉 **Ready to spin?** Paste your **£${mbPrice}+ Rewarble code** right here *(or tap **💳 Grab a £${mbPrice} Voucher** below)* and hit the red **🎰 Spin Naughty Roulette Now** button! 💋`,
+                    components: [rRow]
+                }).catch(() => {});
+                syncCloud();
+                return interaction.editReply({ content: `🎰 **Your private Naughty Roulette room is ready!** Head to <#${spinCh.id}> to spin in complete privacy 😘🔥` }).catch(() => {});
             }
 
             // --- 💋 #6 "DIRTY LITTLE UPGRADE" BUTTONS ---
@@ -6658,6 +7317,53 @@ const server = http.createServer(async (req, res) => {
                     res.writeHead(200, { 'Content-Type': 'application/json' });
                     return res.end(JSON.stringify({ success: true }));
                 }
+                    // 💋 [API_ACTION: apply_fantasy_catalog] - Scénarise tout le catalogue en Fantasmes (sans jamais modifier product.link)
+                else if (data.action === 'apply_fantasy_catalog') {
+                    const updated = applyFantasyCatalogMakeover(true);
+                    if (!memoryStats.settings) memoryStats.settings = {};
+                    memoryStats.settings.fantasy_catalog_v1 = true;
+                    addActivity('sale', `💋 Fantasy Catalog Makeover applied (${updated} item(s) refreshed — delivery links untouched)`);
+                    syncCloud();
+                    res.writeHead(200, { 'Content-Type': 'application/json' });
+                    return res.end(JSON.stringify({ success: true, updated }));
+                }
+                    // 💌 [API_ACTION: save_retention_config] - Sauvegarde Afterglow (+15m) + J+3 Miss You + Whale £50+
+                else if (data.action === 'save_retention_config') {
+                    const ret = ensureRetentionConfig();
+                    const cfg = data.config || {};
+                    if (typeof cfg.afterglowEnabled === 'boolean') ret.afterglowEnabled = cfg.afterglowEnabled;
+                    if (cfg.afterglowDelayMinutes !== undefined) ret.afterglowDelayMinutes = Math.min(180, Math.max(1, parseInt(cfg.afterglowDelayMinutes, 10) || 15));
+                    if (cfg.afterglowDiscount !== undefined) ret.afterglowDiscount = Math.min(80, Math.max(5, parseInt(cfg.afterglowDiscount, 10) || 25));
+                    if (cfg.afterglowPromo) ret.afterglowPromo = String(cfg.afterglowPromo).trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '') || 'AFTERGLOW25';
+                    if (typeof cfg.missYouAutoEnabled === 'boolean') ret.missYouAutoEnabled = cfg.missYouAutoEnabled;
+                    if (cfg.missYouDays !== undefined) ret.missYouDays = Math.min(30, Math.max(1, parseInt(cfg.missYouDays, 10) || 3));
+                    if (cfg.missYouDiscount !== undefined) ret.missYouDiscount = Math.min(80, Math.max(5, parseInt(cfg.missYouDiscount, 10) || 25));
+                    if (cfg.missYouPromo) ret.missYouPromo = String(cfg.missYouPromo).trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '') || 'MISSYOU25';
+                    if (cfg.whaleThreshold !== undefined) ret.whaleThreshold = Math.max(20, parseFloat(cfg.whaleThreshold) || 50);
+                    if (cfg.whaleDiscount !== undefined) ret.whaleDiscount = Math.min(80, Math.max(10, parseInt(cfg.whaleDiscount, 10) || 30));
+
+                    if (!memoryStats.promo_codes) memoryStats.promo_codes = {};
+                    memoryStats.promo_codes[ret.afterglowPromo] = { discount: ret.afterglowDiscount, limit: 9999, used: (memoryStats.promo_codes[ret.afterglowPromo]?.used || 0), createdAt: new Date().toLocaleDateString('en-US') };
+                    memoryStats.promo_codes[ret.missYouPromo] = { discount: ret.missYouDiscount, limit: 9999, used: (memoryStats.promo_codes[ret.missYouPromo]?.used || 0), createdAt: new Date().toLocaleDateString('en-US') };
+                    memoryStats.promo_codes[ret.whalePromo] = { discount: ret.whaleDiscount, limit: 9999, used: (memoryStats.promo_codes[ret.whalePromo]?.used || 0), createdAt: new Date().toLocaleDateString('en-US') };
+                    syncCloud();
+                    res.writeHead(200, { 'Content-Type': 'application/json' });
+                    return res.end(JSON.stringify({ success: true, retention: ret }));
+                }
+                    // 💌 [API_ACTION: send_missyou_campaign] - Envoie immédiatement une relance "Tu me manques / Miss You" aux anciens acheteurs
+                else if (data.action === 'send_missyou_campaign') {
+                    const sent = await triggerMissYouCampaign({ manual: true });
+                    res.writeHead(200, { 'Content-Type': 'application/json' });
+                    return res.end(JSON.stringify({ success: true, sent }));
+                }
+                    // 🎰 [API_ACTION: save_mystery_fomo] - Active/désactive les annonces FOMO 100% anonymes de la Roulette
+                else if (data.action === 'save_mystery_fomo') {
+                    if (!memoryStats.settings) memoryStats.settings = {};
+                    memoryStats.settings.mystery_anon_fomo = !!data.enabled;
+                    syncCloud();
+                    res.writeHead(200, { 'Content-Type': 'application/json' });
+                    return res.end(JSON.stringify({ success: true }));
+                }
                     // ⚡ [API_ACTION: close_all] - Point de terminaison API Action
                 else if (data.action === 'close_all') {
                     guild.channels.cache.forEach(c => {
@@ -8457,12 +9163,14 @@ const server = http.createServer(async (req, res) => {
                        <input type='text' id='newProdDesc' placeholder='Asset Description (e.g. Bot features...)' style='flex:1; min-width:250px;'>
                        <input type='text' id='newProdLink' placeholder='Secure Delivery Node (GitHub, Drive...)' style='flex:1; min-width:250px;'>
                        <select id='newProdCategory' style='width:180px; padding: 12px; background: rgba(0,0,0,0.3); border: 0.5px solid rgba(255,255,255,0.05); color: #fff; border-radius: 12px;'>
+                           <option value='💋 INTIMATE PHOTOS'>💋 INTIMATE PHOTOS</option>
+                           <option value='🔥 UNCENSORED VIDEOS'>🔥 UNCENSORED VIDEOS</option>
+                           <option value='💦 NAUGHTY SPECIALS'>💦 NAUGHTY SPECIALS</option>
+                           <option value='🎁 FANTASY BUNDLES'>🎁 FANTASY BUNDLES</option>
+                           <option value='⭐ ALL-ACCESS BEST SELLERS'>⭐ ALL-ACCESS BEST SELLERS</option>
+                           <option value='👑 VIP SUBSCRIPTION'>👑 VIP SUBSCRIPTION</option>
                            <option value='💬 DISCORD'>💬 DISCORD</option>
-                           <option value='📱 TELEGRAM'>📱 TELEGRAM</option>
                            <option value='🌐 WEB'>🌐 WEB</option>
-                           <option value='🛠️ UTILITY'>🛠️ UTILITY</option>
-                           <option value='🎮 GAMING'>🎮 GAMING</option>
-                           <option value='👑 SUBSCRIPTION'>👑 SUBSCRIPTION</option>
                        </select>
                    </div>
                    <div style='display:flex; gap:20px; flex-wrap:wrap; margin-bottom:15px; padding:15px; border-radius:16px; background:rgba(255,255,255,0.02); border:0.5px solid rgba(255,255,255,0.05);'>
@@ -8497,9 +9205,12 @@ const server = http.createServer(async (req, res) => {
                                <option value='UTILITY'>🛠️ UTILITY</option>
                                <option value='GAMING'>🎮 GAMING</option>
                                <option value='SUBSCRIPTION'>👑 SUBSCRIPTION</option>
-                               <option value='PHOTOS'>✨ PHOTOS</option>
-                               <option value='VIDEOS'>🔥 VIDEOS</option>
+                               <option value='PHOTOS'>💋 INTIMATE PHOTOS</option>
+                               <option value='VIDEOS'>🔥 UNCENSORED VIDEOS</option>
+                               <option value='SPECIAL'>💦 NAUGHTY SPECIALS</option>
+                               <option value='BUNDLES'>🎁 FANTASY BUNDLES</option>
                            </select>
+                           <button class='admin-btn' style='margin:0; background:linear-gradient(135deg,#ec4899,#9333ea); color:#fff; border:none; font-weight:700;' onclick='window.applyFantasyCatalogNow(this)' title='Rename technical titles into seductive Fantasies (never modifies your delivery links!)'>💋 Fantasy Rename</button>
                            <button class='admin-btn' style='margin:0;' onclick='window.triggerShopRefresh()'>Push Menu to Discord</button>
                        </div>
                    </div>
@@ -8612,6 +9323,54 @@ const server = http.createServer(async (req, res) => {
                     </div>
                     <div style='margin-top:16px; display:flex; justify-content:flex-end;'>
                         <button class='admin-btn btn-green' onclick='window.saveLateNightDropConfig(this)' style='margin:0; padding:11px 22px; border-radius:12px;'>💾 Save Recurring Drop Settings</button>
+                    </div>
+                </div>
+
+                <div class='box' style='border:1px solid rgba(244,114,182,0.28); background:linear-gradient(145deg, rgba(236,72,153,0.09) 0%, rgba(16,185,129,0.05) 55%, rgba(18,19,28,0.92) 100%); margin-bottom:25px;'>
+                    <div style='display:flex; justify-content:space-between; align-items:flex-start; flex-wrap:wrap; gap:12px;'>
+                        <div>
+                            <h2 style='margin:0;'>💋 Afterglow DM (+15m) &amp; J+3 &ldquo;Miss You&rdquo; Retention Engine</h2>
+                            <p class='text-muted' style='margin:6px 0 0;'>Automatically sends a flirty Part-2 DM 15 mins after delivery, re-engages past buyers after 3 days (&ldquo;You've been on my mind…&rdquo;), and rewards £50+ Secret Favorites with a -30% VIP code.</p>
+                        </div>
+                        <button class='admin-btn' onclick='window.sendMissYouCampaignNow(this)' style='margin:0; padding:11px 18px; border-radius:12px; background:linear-gradient(135deg, #f43f5e 0%, #ec4899 100%); color:#fff; border:none; font-weight:700; cursor:pointer;'>💌 Send &ldquo;Miss You&rdquo; Tease Now</button>
+                    </div>
+
+                    <div style='display:grid; grid-template-columns:repeat(auto-fit, minmax(150px, 1fr)); gap:12px; margin-top:16px; padding:14px; background:rgba(0,0,0,0.28); border-radius:14px; border:1px solid rgba(255,255,255,0.05);'>
+                        <div><div style='font-size:0.75em; text-transform:uppercase; color:var(--text-muted);'>Afterglow DMs (+15m)</div><div id='ret-stat-ag-sent' style='font-size:1.3em; font-weight:800; color:#f472b6; margin-top:2px;'>0 → 0 buyers</div></div>
+                        <div><div style='font-size:0.75em; text-transform:uppercase; color:var(--text-muted);'>Afterglow Revenue</div><div id='ret-stat-ag-rev' style='font-size:1.3em; font-weight:800; color:#34d399; margin-top:2px;'>£0.00</div></div>
+                        <div><div style='font-size:0.75em; text-transform:uppercase; color:var(--text-muted);'>J+3 Miss-You DMs</div><div id='ret-stat-my-sent' style='font-size:1.3em; font-weight:800; color:#c084fc; margin-top:2px;'>0 → 0 buyers</div></div>
+                        <div><div style='font-size:0.75em; text-transform:uppercase; color:var(--text-muted);'>Miss-You Revenue</div><div id='ret-stat-my-rev' style='font-size:1.3em; font-weight:800; color:#fbbf24; margin-top:2px;'>£0.00</div></div>
+                        <div><div style='font-size:0.75em; text-transform:uppercase; color:var(--text-muted);'>👑 £50+ Whales Rewarded</div><div id='ret-stat-whales' style='font-size:1.3em; font-weight:800; color:#fde047; margin-top:2px;'>0</div></div>
+                    </div>
+
+                    <div style='display:grid; grid-template-columns:repeat(auto-fit, minmax(175px, 1fr)); gap:14px; margin-top:16px; align-items:end;'>
+                        <label style='display:flex; align-items:center; gap:10px; cursor:pointer; font-weight:600; color:#fff; padding:12px; background:rgba(0,0,0,0.25); border-radius:12px;'>
+                            <input type='checkbox' id='ret-ag-enabled' checked style='width:18px; height:18px; accent-color:#ec4899;'>
+                            <span>💋 Auto Afterglow DM</span>
+                        </label>
+                        <div>
+                            <label style='display:block; font-size:0.8em; color:var(--text-muted); margin-bottom:6px;'>Afterglow Delay (mins)</label>
+                            <input type='number' id='ret-ag-delay' min='1' max='180' value='15' style='margin:0; width:100%;'>
+                        </div>
+                        <div>
+                            <label style='display:block; font-size:0.8em; color:var(--text-muted); margin-bottom:6px;'>Afterglow Discount (%)</label>
+                            <input type='number' id='ret-ag-disc' min='5' max='80' value='25' style='margin:0; width:100%;'>
+                        </div>
+                        <label style='display:flex; align-items:center; gap:10px; cursor:pointer; font-weight:600; color:#fff; padding:12px; background:rgba(0,0,0,0.25); border-radius:12px;'>
+                            <input type='checkbox' id='ret-my-enabled' checked style='width:18px; height:18px; accent-color:#ec4899;'>
+                            <span>💌 Auto J+3 Miss-You DM</span>
+                        </label>
+                        <div>
+                            <label style='display:block; font-size:0.8em; color:var(--text-muted); margin-bottom:6px;'>Miss-You After (days)</label>
+                            <input type='number' id='ret-my-days' min='1' max='30' value='3' style='margin:0; width:100%;'>
+                        </div>
+                        <div>
+                            <label style='display:block; font-size:0.8em; color:var(--text-muted); margin-bottom:6px;'>Miss-You Discount (%)</label>
+                            <input type='number' id='ret-my-disc' min='5' max='80' value='25' style='margin:0; width:100%;'>
+                        </div>
+                    </div>
+                    <div style='margin-top:16px; display:flex; justify-content:flex-end;'>
+                        <button class='admin-btn btn-green' onclick='window.saveRetentionConfig(this)' style='margin:0; padding:11px 22px; border-radius:12px;'>💾 Save Retention Engine</button>
                     </div>
                 </div>
 
@@ -9223,6 +9982,30 @@ const server = http.createServer(async (req, res) => {
                         <div><span class="msg-vars">Variables: {spots}, {spots_left}, {discount}, {promo}, {product}, {orig_price}, {price}</span></div>
                     </div>
 
+                    <!-- Afterglow +15m DM -->
+                    <div class="msg-card" style="border-left-color: #ec4899;">
+                        <div class="msg-header"><div><h3 class="msg-title" style="color:#f472b6;">💋 Afterglow DM (+15 mins Post-Delivery)</h3><p class="msg-desc">Sent privately 15 minutes after delivery to unlock a Part-2 treat while excitement is still high.</p></div></div>
+                        <button class="ai-generate-btn" onclick="window.generateMessageAI('afterglow_dm')">✨ AI Rewrite</button>
+                        <textarea id="msg_afterglow_dm" class="msg-input" placeholder="Loading..."></textarea>
+                        <div><span class="msg-vars">Variables: {user}, {product}, {promo}, {discount}</span></div>
+                    </div>
+
+                    <!-- J+3 Miss You DM -->
+                    <div class="msg-card" style="border-left-color: #f43f5e;">
+                        <div class="msg-header"><div><h3 class="msg-title" style="color:#fda4af;">💌 J+3 &ldquo;Miss You&rdquo; Re-Engagement (DM)</h3><p class="msg-desc">Sent automatically 3 days after a purchase (or on 1-click demand) referencing their last treat.</p></div></div>
+                        <button class="ai-generate-btn" onclick="window.generateMessageAI('miss_you_dm')">✨ AI Rewrite</button>
+                        <textarea id="msg_miss_you_dm" class="msg-input" placeholder="Loading..."></textarea>
+                        <div><span class="msg-vars">Variables: {user}, {last_product}, {promo}, {discount}</span></div>
+                    </div>
+
+                    <!-- £50+ Whale Secret Favorite DM -->
+                    <div class="msg-card" style="border-left-color: #facc15;">
+                        <div class="msg-header"><div><h3 class="msg-title" style="color:#fde047;">👑 £50+ Secret Favorite Milestone (DM)</h3><p class="msg-desc">Sent automatically once a regular reaches £50+ lifetime spend, gifting -30% FAVORITE30.</p></div></div>
+                        <button class="ai-generate-btn" onclick="window.generateMessageAI('whale_favorite_dm')">✨ AI Rewrite</button>
+                        <textarea id="msg_whale_favorite_dm" class="msg-input" placeholder="Loading..."></textarea>
+                        <div><span class="msg-vars">Variables: {user}, {promo}, {discount}</span></div>
+                    </div>
+
                     <!-- Ticket Win-back (D+1) -->
                     <div class="msg-card" style="border-left-color: var(--accent-blue);">
                         <div class="msg-header"><div><h3 class="msg-title">Next-Day Win-Back (DM)</h3><p class="msg-desc">Sent the next day with WELCOME20 if the user left without buying.</p></div></div>
@@ -9292,29 +10075,38 @@ const server = http.createServer(async (req, res) => {
             
             
             <div id='mysterybox' class='tab-content'>
-                <div style='display:flex; justify-content:space-between; align-items:center; margin-bottom:30px;'>
+                <div style='display:flex; justify-content:space-between; align-items:center; margin-bottom:30px; flex-wrap:wrap; gap:12px;'>
                     <div>
-                        <h2>🎁 Mystery Box Manager</h2>
-                        <p class='text-muted'>Drive sales by offering a randomized drop box with customizable tiers and probabilities.</p>
+                        <h2>🎰 Spin-Me Naughty Roulette (Mystery Box)</h2>
+                        <p class='text-muted'>Dopamine + Lust: every £15 spin delivers an instant private treat, with Rare &amp; Vault Jackpot odds + 100% anonymous FOMO proof in #shop.</p>
                     </div>
-                    <div>
-                        <button class='admin-btn btn-green' onclick='window.saveMysteryBox()'>Save Settings</button>
+                    <div style='display:flex; gap:10px; flex-wrap:wrap;'>
+                        <button class='admin-btn' onclick='window.triggerShopRefresh()' style='margin:0;'>🔄 Refresh Shop Panel</button>
+                        <button class='admin-btn btn-green' onclick='window.saveMysteryBox()' style='margin:0;'>💾 Save Roulette Settings</button>
                     </div>
                 </div>
 
                 <div class='box'>
-                    <div style='display:flex; justify-content:space-between; align-items:center; margin-bottom:15px;'>
-                        <h3 style='margin:0;'>General Settings</h3>
+                    <div style='display:flex; justify-content:space-between; align-items:center; margin-bottom:15px; flex-wrap:wrap; gap:12px;'>
+                        <h3 style='margin:0;'>🎰 Roulette Controls &amp; Live Stats</h3>
                         <label class="switch">
                             <input type="checkbox" id="mb-enabled">
                             <span class="slider"></span>
                         </label>
                     </div>
-                    <div style='display:grid; grid-template-columns: 1fr 1fr; gap:15px;'>
+                    <div style='display:grid; grid-template-columns:repeat(auto-fit, minmax(180px, 1fr)); gap:15px; align-items:end;'>
                         <div>
-                            <label style='display:block; margin-bottom:5px; color:#8e8e93;'>Box Price (£)</label>
-                            <input type='number' id='mb-price' class='admin-input' value='10' step='0.01'>
+                            <label style='display:block; margin-bottom:5px; color:#8e8e93;'>Spin Price (£)</label>
+                            <input type='number' id='mb-price' class='admin-input' value='15' step='0.01' style='margin:0;'>
                         </div>
+                        <div style='padding:12px 15px; background:rgba(236,72,153,0.1); border:1px solid rgba(236,72,153,0.25); border-radius:12px;'>
+                            <div style='font-size:0.75em; text-transform:uppercase; color:var(--text-muted);'>Total Spins / Big Wins</div>
+                            <div id='mb-spin-stats' style='font-size:1.25em; font-weight:800; color:#f472b6; margin-top:2px;'>0 spins · 0 jackpots</div>
+                        </div>
+                        <label style='display:flex; align-items:center; gap:10px; cursor:pointer; padding:12px 15px; background:rgba(0,0,0,0.28); border-radius:12px; border:1px solid rgba(255,255,255,0.06); font-weight:600;'>
+                            <input type='checkbox' id='mb-anon-fomo' checked onchange='window.toggleMysteryAnonFomo(this.checked)' style='width:18px; height:18px; accent-color:#ec4899;'>
+                            <span>🤫 100% Anonymous FOMO Alert in #shop on Rare/Jackpot Hits</span>
+                        </label>
                     </div>
                 </div>
 
@@ -9881,7 +10673,7 @@ let PIN='', rawStats={}, PRODUCT_DATA={}, lastTxCount=0, currentMonthRevenue=0, 
                    'shop_welcome', 'shop_empty', 'ticket_ready', 'vip_welcome',
                    'maintenance_embed_title', 'maintenance_embed_desc', 'checkout_success_dm',
                    'checkout_failed_dm', 'checkout_complete_channel', 'invalid_code',
-                   'already_validated', 'code_limit_reached', 'ticket_reminder', 'shop_ticket_boost', 'late_night_drop', 'ticket_winback',
+                   'already_validated', 'code_limit_reached', 'ticket_reminder', 'shop_ticket_boost', 'late_night_drop', 'afterglow_dm', 'miss_you_dm', 'whale_favorite_dm', 'ticket_winback',
                    'upsell_offer', 'vip_offer', 'drop_announcement', 'custom_request_received',
                    'key_help', 'order_number_hint', 'promo_needs_voucher'
                ];
@@ -10113,7 +10905,7 @@ let PIN='', rawStats={}, PRODUCT_DATA={}, lastTxCount=0, currentMonthRevenue=0, 
                    'shop_welcome', 'shop_empty', 'ticket_ready', 'vip_welcome',
                    'maintenance_embed_title', 'maintenance_embed_desc', 'checkout_success_dm',
                    'checkout_failed_dm', 'checkout_complete_channel', 'invalid_code',
-                   'already_validated', 'code_limit_reached', 'ticket_reminder', 'shop_ticket_boost', 'late_night_drop', 'ticket_winback',
+                   'already_validated', 'code_limit_reached', 'ticket_reminder', 'shop_ticket_boost', 'late_night_drop', 'afterglow_dm', 'miss_you_dm', 'whale_favorite_dm', 'ticket_winback',
                    'upsell_offer', 'vip_offer', 'drop_announcement', 'custom_request_received',
                    'key_help', 'order_number_hint', 'promo_needs_voucher'
                ];
@@ -10124,6 +10916,9 @@ let PIN='', rawStats={}, PRODUCT_DATA={}, lastTxCount=0, currentMonthRevenue=0, 
            }
            if (typeof window.hydrateLateNightDropUI === 'function') {
                try { window.hydrateLateNightDropUI(); } catch (e) {}
+           }
+           if (typeof window.hydrateRetentionAndRouletteUI === 'function') {
+               try { window.hydrateRetentionAndRouletteUI(); } catch (e) {}
            }
 
           if(rawStats.products){ 
@@ -12716,10 +13511,15 @@ let PIN='', rawStats={}, PRODUCT_DATA={}, lastTxCount=0, currentMonthRevenue=0, 
                     var rMax = rEntries.length ? rEntries[0].v : 1;
                     var fTotalObj = (s.funnel && s.funnel.total) || {};
                     var lndStats = (((s.growth && s.growth.lateNightDrop) || {}).stats) || {};
+                    var retStats = (((s.growth && s.growth.retention) || {}).stats) || {};
                     var growthRow = '<div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:12px;font-size:0.82em;color:var(--nx-text-2);">' +
                         '<span style="background:rgba(168,85,247,0.16);color:#e9d5ff;padding:5px 10px;border-radius:8px;">🌙 Craving Drops: <b>' + fmtInt(lndStats.dropsLaunched || 0) + '</b> → <b>' + fmtInt(lndStats.buyersConverted || 0) + ' buyers</b> (' + NX.money(lndStats.revenueGenerated || 0) + ')</span>' +
+                        '<span style="background:rgba(244,114,182,0.16);color:#fbcfe8;padding:5px 10px;border-radius:8px;">💋 Afterglow (+15m): <b>' + fmtInt(retStats.afterglowSent || 0) + '</b> → <b>' + fmtInt(retStats.afterglowBuyers || 0) + ' buyers</b> (' + NX.money(retStats.afterglowRevenue || 0) + ')</span>' +
+                        '<span style="background:rgba(244,63,94,0.15);color:#fecdd3;padding:5px 10px;border-radius:8px;">💌 J+3 Miss-You: <b>' + fmtInt(retStats.missYouSent || 0) + '</b> → <b>' + fmtInt(retStats.missYouBuyers || 0) + ' buyers</b> (' + NX.money(retStats.missYouRevenue || 0) + ')</span>' +
+                        '<span style="background:rgba(236,72,153,0.14);color:#fbcfe8;padding:5px 10px;border-radius:8px;">🎰 Roulette Spins: <b>' + fmtInt(fTotalObj.mystery_spin || 0) + '</b> (<b>' + fmtInt(fTotalObj.mystery_jackpot || 0) + '</b> jackpots)</span>' +
                         '<span style="background:rgba(236,72,153,0.14);color:#fbcfe8;padding:5px 10px;border-radius:8px;">🔥 Ticket boosts: <b>' + fmtInt(fTotalObj.ticket_boost_sent || 0) + '</b> → <b>' + fmtInt(((s.growth && s.growth.ticketBoost) || {}).uniqueBuyers || 0) + ' buyers</b></span>' +
                         '<span style="background:rgba(16,185,129,0.13);color:#a7f3d0;padding:5px 10px;border-radius:8px;">💋 Dirty Upgrades: <b>' + fmtInt(fTotalObj.dirty_upgrade_accepted || 0) + '</b> / <b>' + fmtInt(fTotalObj.dirty_upgrade_offered || 0) + '</b></span>' +
+                        '<span style="background:rgba(255,255,255,0.05);padding:5px 10px;border-radius:8px;">💌 Custom Modals: <b>' + fmtInt(fTotalObj.custom_modal_submitted || 0) + '</b></span>' +
                         '<span style="background:rgba(255,255,255,0.05);padding:5px 10px;border-radius:8px;">⏰ Reminders: <b>' + fmtInt(fTotalObj.ticket_reminded || 0) + '</b></span>' +
                         '<span style="background:rgba(255,255,255,0.05);padding:5px 10px;border-radius:8px;">💌 Win-backs: <b>' + fmtInt(fTotalObj.winback_sent || 0) + '</b></span>' +
                         '<span style="background:rgba(255,255,255,0.05);padding:5px 10px;border-radius:8px;">👑 VIP offers: <b>' + fmtInt(fTotalObj.vip_offer_sent || 0) + '</b></span>' +
@@ -13075,6 +13875,109 @@ let PIN='', rawStats={}, PRODUCT_DATA={}, lastTxCount=0, currentMonthRevenue=0, 
                 }
             } catch (e) {}
             if (btn) btn.disabled = false;
+        };
+
+        // 💋 Fantasy Catalog Makeover + Retention Engine (Afterglow +15m & J+3 Miss You) + Roulette FOMO
+        window.hydrateRetentionAndRouletteUI = function() {
+            if (!rawStats) return;
+            const ret = (rawStats.growth && rawStats.growth.retention) ? rawStats.growth.retention : null;
+            if (ret) {
+                const st = ret.stats || {};
+                const moneyFn = (window.NX && window.NX.money) ? window.NX.money : function(v) { return '£' + (parseFloat(v) || 0).toFixed(2); };
+                if (document.getElementById('ret-stat-ag-sent')) document.getElementById('ret-stat-ag-sent').textContent = (st.afterglowSent || 0) + ' → ' + (st.afterglowBuyers || 0) + ' buyers';
+                if (document.getElementById('ret-stat-ag-rev')) document.getElementById('ret-stat-ag-rev').textContent = moneyFn(st.afterglowRevenue || 0);
+                if (document.getElementById('ret-stat-my-sent')) document.getElementById('ret-stat-my-sent').textContent = (st.missYouSent || 0) + ' → ' + (st.missYouBuyers || 0) + ' buyers';
+                if (document.getElementById('ret-stat-my-rev')) document.getElementById('ret-stat-my-rev').textContent = moneyFn(st.missYouRevenue || 0);
+                if (document.getElementById('ret-stat-whales')) document.getElementById('ret-stat-whales').textContent = String(st.whalesRewarded || 0);
+                if (!window._retFormHydrated) {
+                    if (document.getElementById('ret-ag-enabled')) document.getElementById('ret-ag-enabled').checked = ret.afterglowEnabled !== false;
+                    if (document.getElementById('ret-ag-delay')) document.getElementById('ret-ag-delay').value = String(ret.afterglowDelayMinutes || 15);
+                    if (document.getElementById('ret-ag-disc')) document.getElementById('ret-ag-disc').value = String(ret.afterglowDiscount || 25);
+                    if (document.getElementById('ret-my-enabled')) document.getElementById('ret-my-enabled').checked = ret.missYouAutoEnabled !== false;
+                    if (document.getElementById('ret-my-days')) document.getElementById('ret-my-days').value = String(ret.missYouDays || 3);
+                    if (document.getElementById('ret-my-disc')) document.getElementById('ret-my-disc').value = String(ret.missYouDiscount || 25);
+                    window._retFormHydrated = true;
+                }
+            }
+            const fTot = (rawStats.funnel && rawStats.funnel.total) ? rawStats.funnel.total : {};
+            if (document.getElementById('mb-spin-stats')) {
+                document.getElementById('mb-spin-stats').textContent = (fTot.mystery_spin || 0) + ' spins · ' + (fTot.mystery_jackpot || 0) + ' jackpots';
+            }
+            if (document.getElementById('mb-anon-fomo')) {
+                document.getElementById('mb-anon-fomo').checked = !(rawStats.settings && rawStats.settings.mystery_anon_fomo === false);
+            }
+        };
+
+        window.applyFantasyCatalogNow = async function(btn) {
+            const ok = await window.customConfirm(
+                '💋 APPLY FANTASY CATALOG RENAME',
+                'Upgrade technical item names & descriptions into seductive, high-converting Fantasies? (100% safe: your delivery links, prices, and stock will NEVER be modified!)'
+            );
+            if (!ok) return;
+            if (btn) btn.disabled = true;
+            try {
+                const res = await fetch('/api/action', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'apply_fantasy_catalog' }) });
+                const d = await res.json().catch(function() { return {}; });
+                if (res.ok && d.success) {
+                    showToast('💋 Fantasy catalog copy applied (' + (d.updated || 0) + ' item(s) refreshed)! Click "Push Menu to Discord" to publish.', 'success');
+                    if (typeof window.refreshDataSilently === 'function') window.refreshDataSilently(true);
+                } else {
+                    showToast('Failed to apply Fantasy copy', 'error');
+                }
+            } catch (e) { showToast('Failed to apply Fantasy copy', 'error'); }
+            if (btn) btn.disabled = false;
+        };
+
+        window.saveRetentionConfig = async function(btn) {
+            const cfg = {
+                afterglowEnabled: !!(document.getElementById('ret-ag-enabled') && document.getElementById('ret-ag-enabled').checked),
+                afterglowDelayMinutes: parseInt((document.getElementById('ret-ag-delay') && document.getElementById('ret-ag-delay').value) || '15', 10) || 15,
+                afterglowDiscount: parseInt((document.getElementById('ret-ag-disc') && document.getElementById('ret-ag-disc').value) || '25', 10) || 25,
+                missYouAutoEnabled: !!(document.getElementById('ret-my-enabled') && document.getElementById('ret-my-enabled').checked),
+                missYouDays: parseInt((document.getElementById('ret-my-days') && document.getElementById('ret-my-days').value) || '3', 10) || 3,
+                missYouDiscount: parseInt((document.getElementById('ret-my-disc') && document.getElementById('ret-my-disc').value) || '25', 10) || 25
+            };
+            if (btn) btn.disabled = true;
+            try {
+                const res = await fetch('/api/action', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'save_retention_config', config: cfg }) });
+                const d = await res.json().catch(function() { return {}; });
+                if (res.ok && d.success) {
+                    window._retFormHydrated = false;
+                    showToast('💋 Retention Engine saved (Afterglow +' + cfg.afterglowDelayMinutes + 'm & J+' + cfg.missYouDays + ' Miss-You)!', 'success');
+                    if (typeof window.refreshDataSilently === 'function') window.refreshDataSilently(true);
+                } else {
+                    showToast('Save failed', 'error');
+                }
+            } catch (e) { showToast('Save failed', 'error'); }
+            if (btn) btn.disabled = false;
+        };
+
+        window.sendMissYouCampaignNow = async function(btn) {
+            const ok = await window.customConfirm(
+                '💌 SEND "MISS YOU" TEASE TO PAST BUYERS',
+                'Send a warm, personalized "You\'ve been on my mind…" DM (referencing their last treat + -25% MISSYOU25 code) to inactive past buyers right now?'
+            );
+            if (!ok) return;
+            if (btn) { btn.classList.add('nx-busy'); btn.disabled = true; }
+            try {
+                const res = await fetch('/api/action', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'send_missyou_campaign' }) });
+                const d = await res.json().catch(function() { return {}; });
+                if (res.ok && d.success) {
+                    if ((d.sent || 0) > 0) showToast('💌 Sent "Miss You" VIP tease to ' + d.sent + ' past buyer(s)!', 'success');
+                    else showToast('No eligible inactive past buyers to DM right now (recent buyers & 24h cooldown skipped)');
+                    if (typeof window.refreshDataSilently === 'function') window.refreshDataSilently(true);
+                } else {
+                    showToast('Campaign failed', 'error');
+                }
+            } catch (e) { showToast('Campaign failed', 'error'); }
+            if (btn) { btn.classList.remove('nx-busy'); btn.disabled = false; }
+        };
+
+        window.toggleMysteryAnonFomo = async function(enabled) {
+            try {
+                await fetch('/api/action', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'save_mystery_fomo', enabled: !!enabled }) });
+                showToast(enabled ? '🤫 Anonymous Roulette FOMO alerts enabled!' : 'Roulette FOMO alerts muted', 'success');
+            } catch (e) {}
         };
 
         // 🔥 [UI_ACTION_ASYNC: boostOpenShopTickets] - Relance tous les salons shop-* ouverts avec une offre sexy (-25% SEXY25)
