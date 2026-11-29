@@ -5964,6 +5964,152 @@ const server = http.createServer(async (req, res) => {
         res.writeHead(200, { 'Content-Type': 'application/json' });
         return res.end(JSON.stringify({ ok: true, discord: client.isReady(), ws_ping: client.ws.ping, ws_status: client.ws ? client.ws.status : null, gateway: global.nxGatewayInfo || null, uptime: Math.floor(process.uptime()) }));
     }
+    // 💋 [API_ROUTE: /join] - Page promo publique (100% gratuite, servie par le bot) — zéro effort admin
+    // Compteurs: promo_join_view / promo_join_click passent par trackFunnel → visibles dans Analytics, funnel et /api/export-ai
+    const PROMO_INVITE = process.env.DISCORD_INVITE_URL || 'https://discord.gg/2daJw7PEfn';
+    const PROMO_DIR = path.join(__dirname, 'assets', 'promo');
+    const PROMO_ASSETS = {
+        'og.jpg': 'image/jpeg',
+        'x-header.jpg': 'image/jpeg',
+        'velvet-icon.jpg': 'image/jpeg'
+    };
+    if (req.url.startsWith('/join/asset/')) {
+        const fname = req.url.slice('/join/asset/'.length).split('?')[0];
+        const mime = PROMO_ASSETS[fname];
+        if (!mime) return res.writeHead(404).end('Not found');
+        try {
+            const buf = fs.readFileSync(path.join(PROMO_DIR, fname));
+            res.writeHead(200, { 'Content-Type': mime, 'Cache-Control': 'public, max-age=604800, immutable', 'Content-Length': buf.length });
+            return res.end(buf);
+        } catch (e) { return res.writeHead(404).end('Not found'); }
+    }
+    if (req.url === '/join/go') {
+        try { trackFunnel('promo_join_click'); } catch (e) {}
+        res.writeHead(302, { 'Location': PROMO_INVITE, 'Cache-Control': 'no-store' });
+        return res.end();
+    }
+    if (req.url === '/join' || req.url === '/join/') {
+        try { trackFunnel('promo_join_view'); } catch (e) {}
+        const baseUrl = (process.env.RENDER_EXTERNAL_URL || '').replace(/\/+$/, '');
+        const ogUrl = baseUrl ? baseUrl + '/join/asset/og.jpg' : '/join/asset/og.jpg';
+        const shareUrl = baseUrl ? baseUrl + '/join' : '/join';
+        const promoHTML = `<!DOCTYPE html>
+<html lang='en'>
+<head>
+<meta charset='UTF-8'>
+<meta name='viewport' content='width=device-width, initial-scale=1.0'>
+<title>The Velvet Room — Private 18+ Members Club</title>
+<meta name='description' content='A private 18+ Discord. Members-only fantasies, midnight drops, VIP velvet rope passes and a £15 Spin-Me Roulette. Discretion guaranteed.'>
+<meta property='og:title' content='The Velvet Room — Private 18+ Members Club'>
+<meta property='og:description' content='Members-only fantasies, midnight drops, VIP velvet rope and a £15 roulette. Adults only.'>
+<meta property='og:type' content='website'>
+<meta property='og:url' content='__SHARE_URL__'>
+<meta property='og:image' content='__OG_URL__'>
+<script type='application/ld+json'>{"@context":"https://schema.org","@type":"Organization","name":"The Velvet Room","url":"__SHARE_URL__","logo":"__OG_URL__","description":"Private 18+ members-only Discord club. Midnight craving drops, VIP velvet rope passes, Spin-Me Roulette. Discretion guaranteed."}</script>
+<meta name='theme-color' content='#0b020a'>
+<link rel='icon' href='/join/asset/velvet-icon.jpg'>
+<link rel='preconnect' href='https://fonts.googleapis.com'>
+<link rel='preconnect' href='https://fonts.gstatic.com' crossorigin>
+<link href='https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;0,700;1,500&family=Inter:wght@400;500;600;700&display=swap' rel='stylesheet'>
+<style>
+:root{--wine:#8e0032;--neon:#ff2e88;--gold:#e8c476;--ink:#0b020a;--panel:rgba(24,6,18,.82)}
+*{margin:0;padding:0;box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{background:var(--ink);color:#f5e9ee;font-family:'Inter',system-ui,sans-serif;overflow-x:hidden}
+.hero{position:relative;min-height:100svh;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:48px 20px;background:url('/join/asset/og.jpg') center/cover no-repeat fixed}
+.hero::before{content:'';position:absolute;inset:0;background:radial-gradient(ellipse at 50% 62%,rgba(11,2,10,.05) 0%,rgba(11,2,10,.55) 55%,rgba(11,2,10,.96) 100%)}
+.hero>*{position:relative}
+.badge{display:inline-flex;align-items:center;gap:10px;border:1px solid rgba(232,196,118,.4);color:var(--gold);font-size:.72rem;letter-spacing:.28em;text-transform:uppercase;padding:8px 18px;border-radius:999px;background:rgba(11,2,10,.55);backdrop-filter:blur(6px);margin-bottom:28px}
+h1{font-family:'Cormorant Garamond',serif;font-weight:600;font-size:clamp(2.6rem,7vw,4.6rem);line-height:1.02;text-shadow:0 4px 40px rgba(0,0,0,.85);max-width:16ch}
+h1 em{font-style:italic;color:transparent;background:linear-gradient(120deg,#ffd9ea 0%,#ff2e88 45%,#e8c476 100%);-webkit-background-clip:text;background-clip:text}
+.sub{margin:22px auto 0;max-width:52ch;color:#e9d3dd;font-size:1.02rem;line-height:1.6;text-shadow:0 2px 12px rgba(0,0,0,.9)}
+.cta{display:inline-flex;align-items:center;gap:12px;margin-top:34px;padding:17px 34px;border-radius:16px;border:1px solid rgba(255,255,255,.18);background:linear-gradient(135deg,#ff2e88 0%,#c0125c 55%,#8e0032 100%);color:#fff;font-size:1.05rem;font-weight:700;letter-spacing:.02em;text-decoration:none;box-shadow:0 12px 42px rgba(255,46,136,.4),inset 0 1px 0 rgba(255,255,255,.35);transition:transform .18s ease,box-shadow .18s ease}
+.cta:hover{transform:translateY(-2px) scale(1.02);box-shadow:0 18px 54px rgba(255,46,136,.55),inset 0 1px 0 rgba(255,255,255,.35)}
+.micro{margin-top:16px;font-size:.78rem;color:#c9a9b8;letter-spacing:.04em}
+.features{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;max-width:1060px;margin:-72px auto 0;padding:0 18px 70px;position:relative}
+.card{background:var(--panel);border:1px solid rgba(255,255,255,.07);border-radius:20px;padding:22px 20px;backdrop-filter:blur(10px);box-shadow:0 18px 50px rgba(0,0,0,.55)}
+.card .ic{font-size:1.5rem;margin-bottom:10px}
+.card h3{font-family:'Cormorant Garamond',serif;font-size:1.28rem;color:#ffd9ea;margin-bottom:6px}
+.card p{font-size:.86rem;color:#cfaebc;line-height:1.55}
+.card b{color:#fff}
+.foot{text-align:center;padding:34px 20px 46px;border-top:1px solid rgba(255,255,255,.06);color:#8d6f7e;font-size:.72rem;line-height:1.7}
+.foot b{color:#e8c476;letter-spacing:.12em}
+#gate{position:fixed;inset:0;z-index:50;background:rgba(5,1,5,.92);backdrop-filter:blur(8px);display:flex;align-items:center;justify-content:center;padding:20px}
+#gate.hidden{display:none}
+.gate-card{max-width:420px;text-align:center;border:1px solid rgba(232,196,118,.35);background:linear-gradient(160deg,rgba(36,8,24,.95),rgba(12,2,10,.97));border-radius:24px;padding:34px 28px;box-shadow:0 30px 80px rgba(0,0,0,.7)}
+.gate-card h2{font-family:'Cormorant Garamond',serif;font-size:1.7rem;color:#ffd9ea;margin-bottom:10px}
+.gate-card p{font-size:.88rem;color:#cfaebc;line-height:1.6;margin-bottom:22px}
+.gate-btns{display:flex;gap:10px;justify-content:center}
+.gate-btn{border:none;border-radius:12px;padding:13px 22px;font-weight:700;cursor:pointer;font-size:.95rem}
+.gate-yes{background:linear-gradient(135deg,#ff2e88,#8e0032);color:#fff}
+.gate-no{background:transparent;color:#a58a98;border:1px solid rgba(255,255,255,.14)}
+@media(max-width:880px){.features{grid-template-columns:1fr;margin-top:-48px}.hero{background-attachment:scroll}}
+</style>
+</head>
+<body>
+<div id='gate' role='dialog' aria-modal='true' aria-label='Age verification'>
+  <div class='gate-card'>
+    <div style='font-size:2.2rem;margin-bottom:8px'>🗝️</div>
+    <h2>Adults Only</h2>
+    <p>The Velvet Room is a private, members-only club with explicit 18+ content. By entering you confirm you are of legal age in your country.</p>
+    <div class='gate-btns'>
+      <a class='gate-btn gate-no' href='https://www.google.com'>Not yet</a>
+      <button class='gate-btn gate-yes' id='gateYes'>I'm 18+ — Enter</button>
+    </div>
+  </div>
+</div>
+
+<header class='hero' id='main'>
+  <span class='badge'>✦ Private Members Club · 18+ ✦</span>
+  <h1>What happens in the <em>Velvet Room</em> stays in the Velvet Room.</h1>
+  <p class='sub'>Exclusive fantasies you won't find anywhere else. Midnight drops with five spots. A £15 Spin-Me Roulette. Ten velvet-rope VIP passes a month — never more. Discretion, obsession, guaranteed.</p>
+  <a class='cta' href='/join/go'>Join the Velvet Room <span aria-hidden='true'>→</span></a>
+  <div class='micro'>Free to join · Explicit content · Discreet billing via Rewarble</div>
+</header>
+
+<section class='features' aria-label='Inside the club'>
+  <div class='card'><div class='ic'>🌙</div><h3>Midnight Craving Drops</h3><p>Limited fantasies released at late-night hours. <b>Five spots. Then gone forever</b> — not restocked, deleted.</p></div>
+  <div class='card'><div class='ic'>🗝️</div><h3>The Velvet Rope</h3><p>VIP Pass at <b>£20 / 30 days</b> — hard-limited to ten passes per month. This month won't wait for you.</p></div>
+  <div class='card'><div class='ic'>🎰</div><h3>Spin-Me Roulette</h3><p>A <b>£15</b> mystery spin. Common, Rare… or the Legendary hit that gets whispered about in the server.</p></div>
+</section>
+
+<footer class='foot'>
+  <b>ADULTS 18+</b><br>
+  All content in The Velvet Room is intended exclusively for adults of legal age. By joining you confirm your age and consent to explicit material. Discretion guaranteed — no names, no judgement.<br>
+  © The Velvet Room · Powered by Nexus
+</footer>
+
+<script>
+(function(){
+  var gate=document.getElementById('gate');
+  try{ if(localStorage.getItem('velvet_18')==='1'){ gate.classList.add('hidden'); } }catch(e){}
+  document.getElementById('gateYes').addEventListener('click',function(){
+    try{ localStorage.setItem('velvet_18','1'); }catch(e){}
+    gate.classList.add('hidden');
+  });
+})();
+</script>
+</body>
+</html>`;
+        const finalHTML = promoHTML.split('__OG_URL__').join(ogUrl).split('__SHARE_URL__').join(shareUrl);
+        res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'public, max-age=300' });
+        return res.end(finalHTML);
+    }
+
+    // 🔎 [API_ROUTE: /robots.txt] - SEO crawl allowance for the promo page
+    if (req.url === '/robots.txt') {
+        const baseUrl = (process.env.RENDER_EXTERNAL_URL || '').replace(/\/+$/, '');
+        res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'public, max-age=86400' });
+        return res.end('User-agent: *\nAllow: /join\nAllow: /join/asset/\nDisallow: /\nDisallow: /api/\nDisallow: /dashboard\n' + (baseUrl ? ('Sitemap: ' + baseUrl + '/sitemap.xml\n') : ''));
+    }
+    // 🗺️ [API_ROUTE: /sitemap.xml] - SEO sitemap for the promo page
+    if (req.url === '/sitemap.xml') {
+        const baseUrl = (process.env.RENDER_EXTERNAL_URL || '').replace(/\/+$/, '');
+        const loc = baseUrl ? baseUrl + '/join' : '/join';
+        res.writeHead(200, { 'Content-Type': 'application/xml; charset=utf-8', 'Cache-Control': 'public, max-age=86400' });
+        return res.end(`<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n  <url><loc>${loc}</loc><changefreq>weekly</changefreq><priority>0.8</priority></url>\n</urlset>\n`);
+    }
+
     // 🚀 [API_ROUTE: /download-code] - Route API backend
     if (req.url === '/download-code') {
         if (!isAuthenticated && req.url !== '/debug') return res.writeHead(401).end('Unauthorized');
