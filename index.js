@@ -161,41 +161,127 @@ function systemLog(level, component, message) {
 }
 
 // === [ANCHOR: MEMORY_CACHE_AND_DB] ===
-let memoryStats = { 
-    joins: {}, leaves: {}, revenue: {}, total_revenue: 0, transactions: {}, 
-    total_transactions: 0, product_sales: {}, recent_joins: [], recent_leaves: [], 
-    total_leaves: 0, total_joins: 0, recent_transactions: [], voucher_log: [], user_spending: {}, 
+let memoryStats = {
+    joins: {}, leaves: {}, revenue: {}, total_revenue: 0, transactions: {},
+    total_transactions: 0, product_sales: {}, recent_joins: [], recent_leaves: [],
+    total_leaves: 0, total_joins: 0, recent_transactions: [], voucher_log: [], user_spending: {},
     custom_requests: [], user_history: {}, warns: {}, blacklist: [], user_notes: {},
     promo_codes: {}, analytics: { tickets_opened: 0, hourly_sales: Array(24).fill(0) },
     referrals: {}, settings: { invite_reward_threshold: 10, maintenance: { active: false, endsAt: 0, channelId: "" } },
     products: {}, subscriptions: {}, buy_links: {}, pending_reviews: [], overrides: {},
     activity_feed: [],
-    last_update: Date.now() 
+    funnel: { total: {}, daily: {}, failedReasons: {} },
+    growth: { winbacks: [], vipOffersSent: {}, lastDropKey: "", lastPurchaseAt: {}, lastFunnelAlertAt: 0 },
+    mystery_box: { enabled: true, price: 15, tiers: [] },
+    last_update: Date.now()
 };
 
-// 📦 INTEGRATION: Stock initialized to infinity ("∞")
+// Clean, focused catalogue: 8 core items + 2 bundles + VIP. Dead / £0 items are archived by migration.
 const INITIAL_PRODUCTS = {
-    "1": { name: "Moderation Bot", price: "5", link: "https://github.com/...", category: "💬 DISCORD", stock: "∞", desc: "Advanced moderation with AI.", upsellId: "6", upsellDiscount: 20 }, 
-    "2": { name: "Economy Bot", price: "5", link: "https://github.com/...", category: "💬 DISCORD", stock: "∞", desc: "Economy system." },
-    "3": { name: "Crypto Tracker", price: "5", link: "https://github.com/...", category: "📱 TELEGRAM", stock: "∞", desc: "Tracks crypto prices." }, 
-    "4": { name: "Dashboard Template", price: "5", link: "https://github.com/...", category: "🌐 WEB", stock: "∞", desc: "Web dashboard." },
-    "5": { name: "Utility Bot", price: "5", link: "https://github.com/...", category: "🛠️ UTILITY", stock: "∞", desc: "General utility bot." }, 
-    "VIP": { name: "👑 Developer Pass", price: "20", link: "Welcome to VIP!", category: "👑 SUBSCRIPTION", stock: "∞", desc: "Access to all templates." }
+    "1": { name: "Boobs", price: "5", link: "https://github.com/...", category: "✨ PHOTOS", stock: "∞", desc: "High-quality photo set, delivered instantly in your DMs.", upsellId: "6", upsellDiscount: 20 },
+    "2": { name: "Ass", price: "5", link: "https://github.com/...", category: "✨ PHOTOS", stock: "∞", desc: "High-quality photo set, delivered instantly in your DMs.", upsellId: "6", upsellDiscount: 20 },
+    "3": { name: "Full Body", price: "5", link: "https://github.com/...", category: "✨ PHOTOS", stock: "∞", desc: "Full body photo set, delivered instantly in your DMs.", upsellId: "6", upsellDiscount: 20 },
+    "4": { name: "Boobs close-up", price: "5", link: "https://github.com/...", category: "✨ PHOTOS", stock: "∞", desc: "Close-up photo set, delivered instantly in your DMs.", upsellId: "6", upsellDiscount: 20 },
+    "5": { name: "Mirror Pic", price: "5", link: "https://github.com/...", category: "✨ PHOTOS", stock: "∞", desc: "Mirror photo set, delivered instantly in your DMs.", upsellId: "6", upsellDiscount: 20 },
+    "6": { name: "3-Min Video", price: "15", link: "https://github.com/...", category: "🔥 VIDEOS", stock: "∞", desc: "⭐ Best seller — 3-minute video, delivered instantly in your DMs.", featured: true },
+    "7": { name: "Shower / Bath", price: "10", link: "https://github.com/...", category: "🔥 VIDEOS", stock: "∞", desc: "Video set, delivered instantly in your DMs.", upsellId: "6", upsellDiscount: 20 },
+    "8": { name: "Friends Nude", price: "15", link: "https://github.com/...", category: "💦 SPECIAL", stock: "∞", desc: "Special set, delivered instantly in your DMs." },
+    "9": { name: "Surprise Pack", price: "15", link: "https://github.com/...", category: "💦 SPECIAL", stock: "∞", desc: "Surprise pack — a fun mix, delivered instantly in your DMs." },
+    "12": { name: "Whole menu", price: "70", link: "https://github.com/...", category: "⭐ BEST SELLERS", stock: "∞", desc: "⭐ Best value — the complete collection in one pack. Delivered instantly in your DMs.", featured: true },
+    "PHOTO_PACK": { name: "📸 Photo Pack (3 sets)", price: "10", link: "", category: "🎁 BUNDLES", stock: "∞", desc: "Bundle: 3 photo sets of your choice. Great value — delivered instantly in your DMs.", isBundle: true, bundleIds: ["1", "2", "3"] },
+    "VIDEO_PACK": { name: "🎬 Video Pack (2 videos)", price: "20", link: "", category: "🎁 BUNDLES", stock: "∞", desc: "Bundle: 2 videos of your choice. Great value — delivered instantly in your DMs.", isBundle: true, bundleIds: ["6", "7"] },
+    "VIP": { name: "👑 VIP Pass (30 days)", price: "20", link: "Welcome to VIP!", category: "👑 SUBSCRIPTION", stock: "∞", desc: "VIP for 30 days: exclusive content, 20% off everything, early access to drops." }
 };
 
 const INITIAL_BUY_LINKS = {
     "1": { label: "💳 Buy £5", url: "https://www.eneba.com/rewarble-rewarble-revolut-5-gbp-voucher-global" },
     "2": { label: "💳 Buy £10", url: "https://www.eneba.com/rewarble-rewarble-revolut-10-gbp-voucher-global" },
     "3": { label: "💳 Buy £15", url: "https://www.eneba.com/rewarble-rewarble-revolut-15-gbp-voucher-global" },
-    "4": { label: "💳 Buy £20", url: "https://www.eneba.com/rewarble-rewarble-revolut-20-gbp-voucher-global" }
+    "4": { label: "💳 Buy £20", url: "https://www.eneba.com/rewarble-rewarble-revolut-20-gbp-voucher-global" },
+    "5": { label: "💳 Buy £30", url: "https://www.eneba.com/rewarble-rewarble-revolut-30-gbp-voucher-global" },
+    "6": { label: "💳 Buy £70", url: "https://www.eneba.com/rewarble-rewarble-revolut-70-gbp-voucher-global" }
 };
 
+// --- Sales growth helpers (funnel, catalogue, bundles) ---
+function isArchivedProduct(p) {
+    if (!p) return true;
+    if (p.archived === true) return true;
+    return false;
+}
+function getActiveProducts() {
+    const out = {};
+    for (const [id, p] of Object.entries(memoryStats.products || {})) {
+        if (isArchivedProduct(p)) continue;
+        if (p.stock && p.stock !== "∞" && parseInt(p.stock) <= 0) continue;
+        out[id] = p;
+    }
+    return out;
+}
+function resolveBundleIds(bundle) {
+    if (!bundle) return [];
+    if (Array.isArray(bundle.bundleIds) && bundle.bundleIds.length) {
+        return bundle.bundleIds.filter(id => memoryStats.products && memoryStats.products[id] && !isArchivedProduct(memoryStats.products[id]));
+    }
+    const cat = String(bundle.category || "").toLowerCase();
+    const wantPhotos = cat.includes("bundle") && String(bundle.name || "").toLowerCase().includes("photo");
+    const wantVideos = cat.includes("bundle") && String(bundle.name || "").toLowerCase().includes("video");
+    const ids = [];
+    for (const [id, p] of Object.entries(memoryStats.products || {})) {
+        if (isArchivedProduct(p) || p.isBundle) continue;
+        const c = String(p.category || "").toLowerCase();
+        if (wantPhotos && c.includes("photo")) ids.push(id);
+        if (wantVideos && (c.includes("video") || c.includes("vid"))) ids.push(id);
+    }
+    return ids.slice(0, 3);
+}
+function trackFunnel(event, extra = {}) {
+    try {
+        if (!memoryStats.funnel || typeof memoryStats.funnel !== "object") memoryStats.funnel = { total: {}, daily: {}, failedReasons: {} };
+        if (!memoryStats.funnel.total) memoryStats.funnel.total = {};
+        if (!memoryStats.funnel.daily) memoryStats.funnel.daily = {};
+        if (!memoryStats.funnel.failedReasons) memoryStats.funnel.failedReasons = {};
+        const day = getParisDateStr();
+        if (!memoryStats.funnel.daily[day]) memoryStats.funnel.daily[day] = {};
+        memoryStats.funnel.total[event] = (memoryStats.funnel.total[event] || 0) + 1;
+        memoryStats.funnel.daily[day][event] = (memoryStats.funnel.daily[day][event] || 0) + 1;
+        if (event === "code_failed" && extra.reason) {
+            memoryStats.funnel.failedReasons[extra.reason] = (memoryStats.funnel.failedReasons[extra.reason] || 0) + 1;
+        }
+        if (extra.userId) {
+            if (!memoryStats.growth) memoryStats.growth = { winbacks: [], vipOffersSent: {}, lastDropKey: "", lastPurchaseAt: {}, lastFunnelAlertAt: 0 };
+            if (event === "checkout_completed") memoryStats.growth.lastPurchaseAt[extra.userId] = Date.now();
+        }
+        // Keep daily map bounded (last 90 days)
+        const days = Object.keys(memoryStats.funnel.daily).sort();
+        if (days.length > 90) {
+            for (const d of days.slice(0, days.length - 90)) delete memoryStats.funnel.daily[d];
+        }
+    } catch (e) {}
+}
+
 // === [ANCHOR: CLOUD_SYNC_FUNCTIONS] ===
+function buildDeliveryEmbed(productName, productLink) {
+    const rawTpl = (memoryStats.messages && memoryStats.messages.checkout_success_dm) || "✨ Purchase Successful: {product}";
+    const linkStr = productLink || 'Link not configured.';
+    if (rawTpl.includes('\n') || rawTpl.includes('{link}') || rawTpl.length > 100) {
+        let desc = rawTpl.replace(/\{product\}/g, productName).replace(/\{link\}/g, linkStr);
+        if (!rawTpl.includes('{link}')) desc = `🔗 ${linkStr}\n\n` + desc;
+        return new EmbedBuilder()
+            .setColor('#10b981')
+            .setTitle(`✨ Purchase Successful: ${String(productName).slice(0, 200)}`)
+            .setDescription(desc.slice(0, 4000));
+    }
+    return new EmbedBuilder()
+        .setColor('#10b981')
+        .setTitle(rawTpl.replace(/\{product\}/g, productName).slice(0, 250))
+        .setDescription(`🔗 ${linkStr}\n\n🛡️ If anything does not open, just reply in your ticket or open a Support ticket — we will help you right away! 💛`);
+}
+
     // 🚀 [FUNCTION: notifyAdminPhone] - Déclaration de fonction
 async function notifyAdminPhone(title, msg) {
     try {
         const admin = await client.users.fetch(ADMIN_DISCORD_ID);
-        if (admin) await admin.send(`📱 **NOTIFICATION SYSTÈME**\n**${title}**\n> ${msg}`);
+        if (admin) await admin.send(`📱 **SYSTEM NOTIFICATION**\n**${title}**\n> ${msg}`);
     } catch(e) {}
 }
 
@@ -360,6 +446,144 @@ async function loadCloudStats() {
         }
     }
     ensureMemoryInitialized();
+}
+
+    // 🚀 [FUNCTION: applySalesGrowthDefaults] - One-time, idempotent sales growth migration
+function applySalesGrowthDefaults() {
+    if (!memoryStats.products || typeof memoryStats.products !== "object") memoryStats.products = {};
+    if (!memoryStats.promo_codes || typeof memoryStats.promo_codes !== "object") memoryStats.promo_codes = {};
+    if (!memoryStats.product_sales || typeof memoryStats.product_sales !== "object") memoryStats.product_sales = {};
+    let changed = false;
+
+    // 1) Archive dead catalogue items: price 0 / "Custom" with zero sales (keeps data, hides from shop)
+    for (const [id, p] of Object.entries(memoryStats.products)) {
+        if (!p || p.archived === true) continue;
+        const priceNum = parseFloat(String(p.price || "").replace(/[^0-9.]/g, ""));
+        const isZero = p.price === "Custom" || p.price === 0 || p.price === "0" || (isNaN(priceNum) && String(p.price || "").trim() === "") || priceNum === 0;
+        const sold = parseInt(memoryStats.product_sales[id] || 0, 10) || 0;
+        if (isZero && sold === 0) {
+            p.archived = true;
+            changed = true;
+        }
+    }
+
+    // 2) Ensure VIP pass exists and is £20 / 30 days
+    const vip = memoryStats.products["VIP"];
+    if (!vip) {
+        memoryStats.products["VIP"] = { name: "👑 VIP Pass (30 days)", price: "20", link: "Welcome to VIP!", category: "👑 SUBSCRIPTION", stock: "∞", desc: "VIP for 30 days: exclusive content, 20% off everything, early access to drops." };
+        changed = true;
+    } else {
+        if (String(vip.price) !== "20") { vip.price = "20"; changed = true; }
+        if (!vip.category || !String(vip.category).includes("SUBSCRIPTION")) { vip.category = "👑 SUBSCRIPTION"; changed = true; }
+        if (!vip.name || vip.name.includes("Developer")) { vip.name = "👑 VIP Pass (30 days)"; changed = true; }
+    }
+
+    // 3) Ensure bundles exist (Photo Pack £10, Video Pack £20, Whole menu £70 featured)
+    const ensureBundle = (id, bundle) => {
+        if (!memoryStats.products[id]) { memoryStats.products[id] = bundle; changed = true; }
+    };
+    ensureBundle("PHOTO_PACK", { name: "📸 Photo Pack (3 sets)", price: "10", link: "", category: "🎁 BUNDLES", stock: "∞", desc: "Bundle: 3 photo sets of your choice. Great value — delivered instantly in your DMs.", isBundle: true, bundleIds: [] });
+    ensureBundle("VIDEO_PACK", { name: "🎬 Video Pack (2 videos)", price: "20", link: "", category: "🎁 BUNDLES", stock: "∞", desc: "Bundle: 2 videos of your choice. Great value — delivered instantly in your DMs.", isBundle: true, bundleIds: [] });
+    // Feature best sellers
+    for (const [id, p] of Object.entries(memoryStats.products)) {
+        if (!p) continue;
+        const n = String(p.name || "").toLowerCase();
+        if ((n.includes("whole menu") || n.includes("3-min video")) && p.featured !== true) { p.featured = true; changed = true; }
+    }
+
+    // 4) Configure upsells: every £5 photo -> best video at -20% (if not already set)
+    let bestVideoId = null;
+    let bestVideoPrice = Infinity;
+    for (const [id, p] of Object.entries(memoryStats.products)) {
+        if (!p || p.archived || p.isBundle) continue;
+        const c = String(p.category || "").toLowerCase();
+        const price = parseFloat(String(p.price || "").replace(/[^0-9.]/g, ""));
+        if ((c.includes("video") || c.includes("vid")) && !isNaN(price) && price < bestVideoPrice && price > 0) { bestVideoPrice = price; bestVideoId = id; }
+    }
+    if (bestVideoId) {
+        for (const [id, p] of Object.entries(memoryStats.products)) {
+            if (!p || p.archived || p.isBundle || id === bestVideoId) continue;
+            const price = parseFloat(String(p.price || "").replace(/[^0-9.]/g, ""));
+            if (price === 5 && !p.upsellId) { p.upsellId = bestVideoId; p.upsellDiscount = 20; changed = true; }
+            if (p.upsellId && !p.upsellDiscount) { p.upsellDiscount = 20; changed = true; }
+        }
+    }
+
+    // 5) Mystery Box defaults with FOMO tiers (Common / Rare / Legendary)
+    if (!memoryStats.mystery_box) memoryStats.mystery_box = { enabled: true, price: 15, tiers: [] };
+    if (!memoryStats.mystery_box.price) memoryStats.mystery_box.price = 15;
+    if (!Array.isArray(memoryStats.mystery_box.tiers) || memoryStats.mystery_box.tiers.length === 0) {
+        const active = Object.entries(memoryStats.products).filter(([, p]) => p && !p.archived && !p.isBundle && String(p.price) !== "Custom");
+        const pick = (pred, fallbackIdx) => {
+            const found = active.find(([, p]) => pred(p));
+            if (found) return found[0];
+            return active[fallbackIdx] ? active[fallbackIdx][0] : null;
+        };
+        const commonId = pick(p => parseFloat(String(p.price || "0")) <= 5, 0);
+        const rareId = pick(p => parseFloat(String(p.price || "0")) >= 10 && parseFloat(String(p.price || "0")) <= 15, 1);
+        const legendaryId = pick(p => parseFloat(String(p.price || "0")) >= 20, 2) || pick(p => String(p.name || "").toLowerCase().includes("whole"), 2);
+        const tiers = [];
+        if (commonId) tiers.push({ tierName: "Common", chance: 60, productId: commonId, announce: false });
+        if (rareId && rareId !== commonId) tiers.push({ tierName: "Rare", chance: 30, productId: rareId, announce: false });
+        if (legendaryId && legendaryId !== commonId && legendaryId !== rareId) tiers.push({ tierName: "Legendary", chance: 10, productId: legendaryId, announce: true });
+        if (tiers.length) { memoryStats.mystery_box.tiers = tiers; memoryStats.mystery_box.enabled = true; changed = true; }
+    }
+
+    // 6) Fix referral promos: downgrade unused 100% REF codes to 30% (safer, still generous)
+    let downgraded = 0;
+    for (const [code, promo] of Object.entries(memoryStats.promo_codes)) {
+        if (promo && parseFloat(promo.discount) >= 100 && (promo.used || 0) === 0) {
+            promo.discount = 30;
+            downgraded++;
+        }
+    }
+    if (downgraded > 0) changed = true;
+
+    // 7) Fix referral rewards bug: rewards can never exceed floor(total invites / threshold)
+    const threshold = parseInt(memoryStats.settings?.invite_reward_threshold || 10, 10) || 10;
+    if (memoryStats.referrals && typeof memoryStats.referrals === "object") {
+        for (const ref of Object.values(memoryStats.referrals)) {
+            if (!ref) continue;
+            const totalInvites = Array.isArray(ref.invited) ? ref.invited.length : (parseInt(ref.count || 0, 10) + parseInt(ref.total_rewards || 0, 10) * threshold);
+            const maxRewards = Math.floor(totalInvites / threshold);
+            if (parseInt(ref.total_rewards || 0, 10) > maxRewards) { ref.total_rewards = maxRewards; changed = true; }
+        }
+    }
+
+    // 8) Normalize buy link labels to GBP (£) — fixes €/£ mismatch, and ensure £30 & £70 tiers exist
+    if (memoryStats.buy_links && typeof memoryStats.buy_links === "object") {
+        for (const link of Object.values(memoryStats.buy_links)) {
+            if (link && typeof link.label === "string" && link.label.includes("€")) {
+                link.label = link.label.replace(/(\d+(?:[.,]\d+)?)\s*€/g, "£$1").replace(/€\s*(\d+(?:[.,]\d+)?)/g, "£$1").replace(/€/g, "£");
+                changed = true;
+            }
+        }
+        const existingLabels = Object.values(memoryStats.buy_links).map(l => String((l && l.label) || ""));
+        let nextKey = Math.max(0, ...Object.keys(memoryStats.buy_links).map(k => parseInt(k, 10) || 0)) + 1;
+        if (!existingLabels.some(l => /\b30\b/.test(l))) {
+            memoryStats.buy_links[String(nextKey++)] = { label: "💳 Buy £30", url: "https://www.eneba.com/rewarble-rewarble-revolut-30-gbp-voucher-global" };
+            changed = true;
+        }
+        if (!existingLabels.some(l => /\b70\b/.test(l))) {
+            memoryStats.buy_links[String(nextKey++)] = { label: "💳 Buy £70", url: "https://www.eneba.com/rewarble-rewarble-revolut-70-gbp-voucher-global" };
+            changed = true;
+        }
+    }
+
+    // 9) Ensure welcome-back promo exists (20%, 1 use per code is handled at checkout; here a shared code)
+    if (!memoryStats.promo_codes["WELCOME20"]) {
+        memoryStats.promo_codes["WELCOME20"] = { discount: 20, limit: 9999, used: 0, createdAt: new Date().toLocaleDateString('en-US') };
+        changed = true;
+    }
+
+    if (changed) {
+        systemLog('INFO', 'GROWTH', `Sales growth defaults applied (archived dead items, bundles, upsells, mystery tiers, referral fix${downgraded ? `, ${downgraded} promos downgraded to 30%` : ""}).`);
+        if (!memoryStats.patchnotes) memoryStats.patchnotes = [];
+        if (!memoryStats.patchnotes.some(p => p.text && p.text.includes("Sales Growth Pack"))) {
+            memoryStats.patchnotes.push({ date: new Date().toISOString(), text: "🚀 Sales Growth Pack\n\n- Clean catalogue: dead / £0 items archived, bundles added (Photo Pack £10, Video Pack £20), best sellers featured.\n- Upsells configured on £5 photos (-20% to best video) with 1-click post-purchase offer.\n- Mystery Box tiers with Legendary FOMO announcements.\n- Referral rewards fixed (30% instead of 100%, rewards capped by real invites) + leaderboard.\n- Full sales funnel tracking (ticket -> code -> menu -> checkout -> delivery -> review) with drop alerts.\n- Friendly English messages throughout, with reassurance and clear next steps." });
+        }
+        setTimeout(() => syncCloud(), 3000);
+    }
 }
 
     // 🚀 [FUNCTION: ensureMemoryInitialized] - Déclaration de fonction
@@ -592,24 +816,39 @@ function ensureMemoryInitialized() {
             }
             
             const defaultMessages = {
-                shop_welcome: "👋 Welcome {user}!\n\n🔑 **Paste your Rewarble key here** — not the order number (`O-XXXXXXX`).\nThe product menu will appear automatically.\n\n⚠️ Your items are delivered in your **DMs** — make sure they are open.",
-                shop_empty: "👋 Welcome {user}!\n\n🛍️ **Shop Status**\nThe shop is currently empty. We are restocking our inventory, please check back later!",
-                ticket_ready: "✅ Your channel is ready: {channel}",
-                vip_welcome: "👑 **WELCOME TO VIP!** Your 30-Day pass is now active. Enjoy your exclusive content and 20% off all future purchases in the shop!",
+                shop_welcome: "👋 Welcome {user}! 🎉\n\n🔥 **This week: save up to 20%** with bundles & VIP — no stress, everything is automatic.\n⭐ Loved by our community — instant delivery in your DMs.\n\n**How to buy (30 seconds):**\n1️⃣ Grab a voucher with the 💳 buttons below (£5 / £10 / £20)\n2️⃣ Paste the **key** here — not the order number (`O-XXXXXXX`)\n3️⃣ Pick your items → delivered instantly in your **DMs** 🚀\n\n⚠️ **Before paying:** open your DMs (Server → Privacy Settings → Direct Messages ✅)\n🛡️ **Our promise:** if anything does not open, reply here and we will fix it free, no questions asked.\n🎁 Invite friends with **🔗 Get Referral Link** — free reward at 10 invites!",
+                shop_empty: "👋 Welcome {user}! 💛\n\n🛍️ **Shop Status**\nWe are restocking right now — please check back in a few minutes.\nYour vouchers stay safe, and we will be back very soon. Thank you for your patience! ✨",
+                ticket_ready: "✅ Your private channel is ready: {channel}\nWe are happy to help you here — just follow the steps above. 💛",
+                vip_welcome: "👑 **WELCOME TO VIP!** Your 30-day pass is now active. 🎉\n\nYou now enjoy:\n• Exclusive VIP content\n• **20% off** everything in the shop\n• Early access to new drops\n\nThank you for supporting us — we are thrilled to have you with us! 💛",
                 maintenance_embed_title: "🚧 Shop Under Maintenance",
-                maintenance_embed_desc: "Our system is currently undergoing updates or restocking.\n\n⏳ **Expected return:** {time}.\n\nPlease try again later. Your codes and purchases are perfectly safe!",
-                checkout_success_dm: "✨ **Purchase Successful!** Here is your item: {product}",
-                checkout_failed_dm: "⚠️ I couldn't DM you the product '{product}'. Please check your privacy settings.",
-                checkout_complete_channel: "✅ **Products delivered to your DMs!** Closing ticket in 5 seconds...",
-                invalid_code: "❌ **This doesn\'t look like a complete Rewarble key.**\nCopy the **full key** from your order (every character) and paste it **alone** in this chat.\n🔑 Not sure where it is? Press **Where is my key?** above.",
-                already_validated: "✅ Your code is already validated! Please select your items from the menu.",
-                code_limit_reached: "❌ Sorry, this code has reached its usage limit!"
+                maintenance_embed_desc: "We are updating the shop to serve you better. 💛\n\n⏳ **Expected return:** {time}.\n\nPlease try again later. Your codes and purchases are perfectly safe — nothing is lost. Thank you for your patience! ✨",
+                checkout_success_dm: "✨ **Purchase Successful!** Here is your item: {product}\n🔗 {link}\n\n🛡️ If the link does not open, just reply here — we will replace it free in a few minutes.\n⭐ Happy with it? A quick review in your ticket helps us a lot!\n🔥 Want more? Check the Mystery Box in the shop — one click to add it.",
+                checkout_failed_dm: "⚠️ We could not DM you '{product}' — your DMs might be closed. 💛\nPlease open them (Server → Privacy Settings → Direct Messages ✅) and reply here, and we will resend it right away.",
+                checkout_complete_channel: "✅ **Products delivered to your DMs!** 🎉\nThank you so much for your purchase! 💛\n⭐ You can leave a quick review here before we close (in 60 seconds) — it means the world to us.",
+                invalid_code: "❌ **This does not look like a complete Rewarble key.**\nCopy the **full key** from your order (every character) and paste it **alone** in this chat.\n🔑 Not sure where it is? Press **Where is my key?** above — we will guide you step by step. 💛",
+                already_validated: "✅ Your code is already validated! Please select your items from the menu below. 💛",
+                code_limit_reached: "❌ Sorry, this code has reached its usage limit! 💛\nPlease buy a new voucher with the 💳 buttons, or press **Need help** and we will sort it out with you.",
+                ticket_reminder: "👋 Hi {user}! Just a friendly reminder — your ticket is still open. 💛\n\nWhen you are ready, paste your **Rewarble key** here (not the order number) and the menu will appear right away.\n💳 No voucher yet? Use the 💳 buttons in the shop channel.\n🎧 Stuck? Press **Need help** — we reply within a few minutes during peak hours (11:00–14:00 Brussels).",
+                ticket_winback: "👋 Hi {user}! We noticed you did not finish your purchase yesterday. 💛\n\nNo worries at all — your ticket is still here. Paste your **Rewarble key** whenever you are ready, or press **Need help** and we will help you personally.\n🎁 As a thank you for coming back, use code **WELCOME20** for **-20%** on your items!",
+                upsell_offer: "🔥 **One more thing, {user}!**\n\nYou just bought **{product}**. Many customers also love **{upsell}** — get it now with **-20%** using your remaining balance.\n\n👉 Press the button below to add it instantly. No new voucher needed! 💛",
+                vip_offer: "👑 Hi {user}! Thank you for being one of our favourite customers. 💛\n\nWe would love to invite you to **VIP**:\n• Exclusive content every week\n• **20% off** everything\n• Early access to drops\n\nYour personal VIP offer: **£20 for 30 days** — open a shop ticket and choose **👑 VIP Pass** to join us! 🎉",
+                drop_announcement: "🔥 **NEW DROP IS LIVE!** 🔥\n\n{product} is now available in the shop — {price} only!\n🎁 Use code **{promo}** for **-{discount}%** this weekend.\n👑 VIP members get early access + 20% off.\n\n👉 Open a ticket in the shop channel to grab yours — instant delivery in DMs! 🚀",
+                custom_request_received: "💌 **Thank you, {user}!** We received your custom request: **{product}**.\n\nOur team will reply here within **48 hours** with a quote and next steps. No need to open another ticket — just keep this chat open. 💛",
+                key_help: "🔑 **Where to find your Rewarble key**\n\n**1.** Open the site where you bought the voucher (e.g. Eneba) → **My orders**.\n**2.** Open your **Rewarble** order → click **Reveal key / Show code**.\n**3.** Copy the **key** that appears and paste it **alone** in your ticket.\n\n❌ **Not the key:** the order number (`O-XXXXXXX` / `#O-XXXXXXX`), the receipt number, or the amount.\n💡 Tip: use the site's **Copy** button so no character is missing.\n\nStill stuck? Press **🎧 Need help** and our team will check it with you in a few minutes. 💛",
+                order_number_hint: "⚠️ **Almost there — that looks like your order number, not your voucher key!** 💛\n\n`{code}` is your store **order number**, so it cannot be redeemed directly.\n🔑 You just need the **Rewarble key** itself:\n**1.** Open the site where you bought the voucher → **My orders**\n**2.** Open your **Rewarble** order → click **Reveal / Show key**\n**3.** Copy that key and paste it **alone** right here! ✨",
+                promo_needs_voucher: "🎟️ **Promo code `{code}` saved (-{discount}% OFF)!** 🎉\n\nA promo code gives a discount on your cart, so your **Rewarble voucher key** comes first.\n💳 **Paste your Rewarble key here now** — your **-{discount}%** discount will be applied automatically to your items! 💛\n\n*Need a voucher first? Grab one in seconds using the 💳 Buy buttons above.*"
             };
-            if (!memoryStats.messages) memoryStats.messages = defaultMessages;
+            if (!memoryStats.messages) memoryStats.messages = { ...defaultMessages };
             else {
                 for (const key in defaultMessages) {
                     if (memoryStats.messages[key] === undefined) memoryStats.messages[key] = defaultMessages[key];
                 }
+            }
+            if (!memoryStats.settings) memoryStats.settings = { invite_reward_threshold: 10, maintenance: { active: false, endsAt: 0, channelId: "" } };
+            if (!memoryStats.settings.english_growth_messages_v1) {
+                memoryStats.messages = { ...memoryStats.messages, ...defaultMessages };
+                memoryStats.settings.english_growth_messages_v1 = true;
+                setTimeout(() => syncCloud(), 3500);
             }
 
             
@@ -1032,10 +1271,21 @@ function ensureMemoryInitialized() {
             if (!memoryStats.overrides) memoryStats.overrides = {};
             if (!memoryStats.settings) memoryStats.settings = { invite_reward_threshold: 10, maintenance: { active: false, endsAt: 0, channelId: "" } };
             if (!memoryStats.settings.maintenance) memoryStats.settings.maintenance = { active: false, endsAt: 0, channelId: "" };
-            if (!memoryStats.buy_links || Object.keys(memoryStats.buy_links).length === 0) memoryStats.buy_links = INITIAL_BUY_LINKS; 
+            if (!memoryStats.buy_links || Object.keys(memoryStats.buy_links).length === 0) memoryStats.buy_links = INITIAL_BUY_LINKS;
             if (!memoryStats.analytics) memoryStats.analytics = { tickets_opened: 0, hourly_sales: Array(24).fill(0) };
             if (!memoryStats.analytics.hourly_sales) memoryStats.analytics.hourly_sales = Array(24).fill(0);
-            if (!memoryStats.products || Object.keys(memoryStats.products).length === 0) memoryStats.products = INITIAL_PRODUCTS;
+            if (!memoryStats.products || Object.keys(memoryStats.products).length === 0) memoryStats.products = JSON.parse(JSON.stringify(INITIAL_PRODUCTS));
+            if (!memoryStats.funnel || typeof memoryStats.funnel !== "object") memoryStats.funnel = { total: {}, daily: {}, failedReasons: {} };
+            if (!memoryStats.funnel.total) memoryStats.funnel.total = {};
+            if (!memoryStats.funnel.daily) memoryStats.funnel.daily = {};
+            if (!memoryStats.funnel.failedReasons) memoryStats.funnel.failedReasons = {};
+            if (!memoryStats.growth || typeof memoryStats.growth !== "object") memoryStats.growth = { winbacks: [], vipOffersSent: {}, lastDropKey: "", lastPurchaseAt: {}, lastFunnelAlertAt: 0 };
+            if (!Array.isArray(memoryStats.growth.winbacks)) memoryStats.growth.winbacks = [];
+            if (!memoryStats.growth.vipOffersSent) memoryStats.growth.vipOffersSent = {};
+            if (!memoryStats.growth.lastPurchaseAt) memoryStats.growth.lastPurchaseAt = {};
+            if (!memoryStats.mystery_box || typeof memoryStats.mystery_box !== "object") memoryStats.mystery_box = { enabled: true, price: 15, tiers: [] };
+            // One-time sales growth migration (idempotent)
+            try { applySalesGrowthDefaults(); } catch (e) { systemLog('WARN', 'GROWTH', 'Growth migration skipped: ' + e.message); }
             
             if (!memoryStats.revenue) memoryStats.revenue = {};
             if (!memoryStats.joins) memoryStats.joins = {};
@@ -1155,6 +1405,15 @@ function validateAndSanitizeSchema(data) {
     if (!Array.isArray(sanitized.activity_feed)) sanitized.activity_feed = [];
     if (!Array.isArray(sanitized.custom_requests)) sanitized.custom_requests = [];
     if (!sanitized.analytics || typeof sanitized.analytics !== 'object') sanitized.analytics = { tickets_opened: 0, hourly_sales: Array(24).fill(0) };
+    if (!sanitized.funnel || typeof sanitized.funnel !== 'object') sanitized.funnel = { total: {}, daily: {}, failedReasons: {} };
+    if (!sanitized.funnel.total || typeof sanitized.funnel.total !== 'object') sanitized.funnel.total = {};
+    if (!sanitized.funnel.daily || typeof sanitized.funnel.daily !== 'object') sanitized.funnel.daily = {};
+    if (!sanitized.funnel.failedReasons || typeof sanitized.funnel.failedReasons !== 'object') sanitized.funnel.failedReasons = {};
+    if (!sanitized.growth || typeof sanitized.growth !== 'object') sanitized.growth = { winbacks: [], vipOffersSent: {}, lastDropKey: "", lastPurchaseAt: {}, lastFunnelAlertAt: 0 };
+    if (!Array.isArray(sanitized.growth.winbacks)) sanitized.growth.winbacks = [];
+    if (!sanitized.growth.vipOffersSent || typeof sanitized.growth.vipOffersSent !== 'object') sanitized.growth.vipOffersSent = {};
+    if (!sanitized.growth.lastPurchaseAt || typeof sanitized.growth.lastPurchaseAt !== 'object') sanitized.growth.lastPurchaseAt = {};
+    if (!sanitized.mystery_box || typeof sanitized.mystery_box !== 'object') sanitized.mystery_box = { enabled: true, price: 15, tiers: [] };
     
     return sanitized;
 }
@@ -1198,21 +1457,146 @@ async function checkSubscriptions() {
                     if (!memoryStats.promo_codes) memoryStats.promo_codes = {};
                     memoryStats.promo_codes[codeName] = { discount: 50, limit: 1, used: 0, createdAt: new Date().toLocaleDateString('en-US') };
                     
-                    await member.send(`🛑 **Your VIP Pass has expired.** You lost access to exclusive content. To thank you for your past support, here is a **-50% OFF** promo code valid for 1 use: \`${codeName}\`. Renew your pass in the shop!`).catch(() => {});
+                    await member.send(`💛 **Your VIP Pass has expired.** Thank you so much for being with us! As a little thank you, here is a **-50% OFF** promo code (1 use): \`${codeName}\`.\n\nYou can renew your VIP anytime in the shop — we would love to have you back! 👑`).catch(() => {});
                     systemLog('INFO', 'VIP', `VIP pass expired for user ${userId}. Comeback promo sent.`);
                 }
             } catch(e) {}
             delete memoryStats.subscriptions[userId];
             syncCloud();
-        } 
+        }
         else if (subData.expiresAt - now < 3 * 24 * 60 * 60 * 1000 && !subData.notified) {
             try {
                 const member = await guild.members.fetch(userId).catch(() => null);
-                if (member) await member.send("⏳ **Your VIP Pass expires in 3 days!** Don't forget to renew it to keep your 20% discount and perks.").catch(() => {});
+                if (member) await member.send("⏳ **Your VIP Pass expires in 3 days!** 💛\nJust a friendly reminder — renew in the shop to keep your 20% discount, exclusive content and early access. Thank you for being with us! 👑").catch(() => {});
             } catch(e) {}
             memoryStats.subscriptions[userId].notified = true;
             syncCloud();
         }
+    }
+}
+
+// --- Sales growth background jobs: win-backs, VIP offers, peak drops, funnel alerts ---
+async function runGrowthJobs() {
+    try {
+        if (!memoryStats.growth) memoryStats.growth = { winbacks: [], vipOffersSent: {}, lastDropKey: "", lastPurchaseAt: {}, lastFunnelAlertAt: 0 };
+        const now = Date.now();
+
+        // 1) Next-day win-backs for abandoned tickets (no purchase since ticket)
+        if (Array.isArray(memoryStats.growth.winbacks) && memoryStats.growth.winbacks.length) {
+            for (const wb of memoryStats.growth.winbacks) {
+                if (wb.sent || now < (wb.dueAt || 0)) continue;
+                wb.sent = true;
+                try {
+                    const lastBuy = memoryStats.growth.lastPurchaseAt[wb.userId] || 0;
+                    if (lastBuy > (wb.dueAt - 24 * 60 * 60 * 1000)) continue; // bought in the meantime
+                    const user = await client.users.fetch(wb.userId).catch(() => null);
+                    if (user) {
+                        const tpl = (memoryStats.messages && memoryStats.messages.ticket_winback) || "👋 Hi {user}! We missed you — paste your Rewarble key whenever you are ready. 💛";
+                        await user.send(tpl.replace('{user}', user.username)).catch(() => {});
+                        trackFunnel('winback_sent', { userId: wb.userId });
+                    }
+                } catch (e) {}
+            }
+            // Prune old entries
+            memoryStats.growth.winbacks = memoryStats.growth.winbacks.filter(w => now - (w.dueAt || now) < 7 * 24 * 60 * 60 * 1000).slice(-200);
+        }
+
+        // 2) VIP personal offers to top spenders (max 1 per user per 30 days, top 25 only)
+        try {
+            const spending = Object.entries(memoryStats.user_spending || {}).sort((a, b) => (b[1] || 0) - (a[1] || 0)).slice(0, 25);
+            for (const [username, spent] of spending) {
+                if ((spent || 0) < 25) continue;
+                // Find userId from recent transactions / history if available
+                const tx = (memoryStats.recent_transactions || []).find(t => t.username === username && t.userId);
+                const userId = tx ? tx.userId : null;
+                if (!userId) continue;
+                if (memoryStats.subscriptions && memoryStats.subscriptions[userId]) continue;
+                const lastOffer = memoryStats.growth.vipOffersSent[userId] || 0;
+                if (now - lastOffer < 30 * 24 * 60 * 60 * 1000) continue;
+                const user = await client.users.fetch(userId).catch(() => null);
+                if (!user) continue;
+                const tpl = (memoryStats.messages && memoryStats.messages.vip_offer) || "👑 Hi {user}! Thank you for being a favourite customer. 💛 VIP is £20 for 30 days with 20% off everything!";
+                await user.send(tpl.replace('{user}', username)).catch(() => {});
+                memoryStats.growth.vipOffersSent[userId] = now;
+                trackFunnel('vip_offer_sent', { userId });
+            }
+        } catch (e) {}
+
+        // 3) Peak drops: Fri 20:00, Sat 11:00, Mon 11:00 / 14:00 (Brussels time)
+        try {
+            const parts = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Brussels', weekday: 'short', hour: '2-digit', minute: '2-digit', hour12: false }).formatToParts(new Date());
+            const get = (t) => (parts.find(p => p.type === t) || {}).value || "";
+            const weekday = get('weekday'); // Mon, Tue, ...
+            const hour = parseInt(get('hour'), 10);
+            const minute = parseInt(get('minute'), 10);
+            const slots = [
+                { day: 'Fri', hour: 20, minute: 0, promo: 'WEEKEND20', discount: 20 },
+                { day: 'Sat', hour: 11, minute: 0, promo: 'WEEKEND20', discount: 20 },
+                { day: 'Mon', hour: 11, minute: 0, promo: 'MONDAY20', discount: 20 },
+                { day: 'Mon', hour: 14, minute: 0, promo: 'MONDAY20', discount: 20 }
+            ];
+            const slot = slots.find(s => s.day === weekday && s.hour === hour && minute >= s.minute && minute < s.minute + 10);
+            if (slot) {
+                const weekKey = getParisDateStr() + '-' + slot.day + slot.hour;
+                if (memoryStats.growth.lastDropKey !== weekKey) {
+                    memoryStats.growth.lastDropKey = weekKey;
+                    // Ensure promo exists
+                    if (!memoryStats.promo_codes) memoryStats.promo_codes = {};
+                    if (!memoryStats.promo_codes[slot.promo]) {
+                        memoryStats.promo_codes[slot.promo] = { discount: slot.discount, limit: 9999, used: 0, createdAt: new Date().toLocaleDateString('en-US') };
+                    }
+                    // Pick featured product for the drop
+                    const featured = Object.entries(memoryStats.products || {}).find(([, p]) => p && p.featured && !p.archived) || Object.entries(memoryStats.products || {}).find(([, p]) => p && !p.archived && !p.isBundle);
+                    const shopChan = await client.channels.fetch(SHOP_CHANNEL_ID).catch(() => null);
+                    if (shopChan && featured) {
+                        const tpl = (memoryStats.messages && memoryStats.messages.drop_announcement) || "🔥 **NEW DROP IS LIVE!** {product} — {price} only! Use code {promo} for -{discount}%. 💛";
+                        const embed = new EmbedBuilder().setColor('#ff9f0a').setTitle('🔥 New Drop Is Live!').setDescription(tpl.replace('{product}', featured[1].name).replace('{price}', '£' + featured[1].price).replace('{promo}', slot.promo).replace('{discount}', String(slot.discount)));
+                        await shopChan.send({ embeds: [embed] }).catch(() => {});
+                        trackFunnel('drop_announced', {});
+                        systemLog('INFO', 'GROWTH', `Peak drop announced: ${featured[1].name} with code ${slot.promo}`);
+                    }
+                }
+            }
+        } catch (e) {}
+
+        // 4) Gentle reassurance for pending custom requests backlog (max 5 per run, once per request)
+        try {
+            if (Array.isArray(memoryStats.custom_requests) && memoryStats.custom_requests.length) {
+                let sentCount = 0;
+                for (const reqItem of memoryStats.custom_requests) {
+                    if (!reqItem || reqItem.status !== 'pending' || reqItem.reassured || !reqItem.userId) continue;
+                    reqItem.reassured = true;
+                    const u = await client.users.fetch(reqItem.userId).catch(() => null);
+                    if (u) {
+                        await u.send(`💌 **Hi ${reqItem.username || 'there'}!** Just a quick, friendly update on your custom request (**${reqItem.product || 'Custom Order'}**): it is safely in our queue and our team is reviewing all pending requests with priority. 💛\n\nYou will receive an automatic DM right here as soon as recording begins — thank you so much for your patience! ✨`).catch(() => {});
+                        sentCount++;
+                        if (sentCount >= 5) break;
+                    }
+                }
+            }
+        } catch (e) {}
+
+        // 5) Funnel drop alerts: if today's code success rate collapsed vs yesterday (>20% drop, min 10 attempts)
+        try {
+            const daily = memoryStats.funnel && memoryStats.funnel.daily ? memoryStats.funnel.daily : {};
+            const today = getParisDateStr();
+            const yesterday = getParisDateStr(new Date(now - 86400000));
+            const t = daily[today] || {}, y = daily[yesterday] || {};
+            const tAtt = t.code_attempted || 0, yAtt = y.code_attempted || 0;
+            if (tAtt >= 10 && yAtt >= 10) {
+                const tRate = (t.code_validated || 0) / tAtt, yRate = (y.code_validated || 0) / yAtt;
+                if (yRate > 0 && tRate < yRate * 0.8 && now - (memoryStats.growth.lastFunnelAlertAt || 0) > 6 * 60 * 60 * 1000) {
+                    memoryStats.growth.lastFunnelAlertAt = now;
+                    const admin = await client.users.fetch(ADMIN_DISCORD_ID).catch(() => null);
+                    if (admin) await admin.send(`⚠️ **Funnel alert:** code success rate dropped from ${Math.round(yRate * 100)}% yesterday to ${Math.round(tRate * 100)}% today (${tAtt} attempts). Check voucher failures in the Dashboard. 💛`).catch(() => {});
+                    systemLog('WARN', 'FUNNEL', `Code success rate dropped: ${Math.round(yRate * 100)}% -> ${Math.round(tRate * 100)}%`);
+                }
+            }
+        } catch (e) {}
+
+        syncCloud();
+    } catch (e) {
+        systemLog('WARN', 'GROWTH', 'Growth jobs failed: ' + e.message);
     }
 }
 
@@ -1254,7 +1638,7 @@ function buildAiAnalyticsExport() {
     const sales = st.product_sales || {};
     const prodRows = Object.entries(products).map(([id, p]) => {
         const sold = num(sales[id]); const price = num(p.price);
-        return { id, name: p.name || id, category: p.category || '', price, stock: p.stock == null ? '∞' : String(p.stock), sold, est_revenue: r2(sold * price), upsell: p.upsellId ? (p.upsellId + ' (-' + (p.upsellDiscount || 0) + '%)') : '' };
+        return { id, name: p.name || id, category: p.category || '', price, stock: p.stock == null ? '∞' : String(p.stock), sold, est_revenue: r2(sold * price), upsell: p.upsellId ? (p.upsellId + ' (-' + (p.upsellDiscount || 0) + '%)') : '', archived: !!p.archived, featured: !!p.featured, is_bundle: !!p.isBundle };
     }).sort((a, b) => b.sold - a.sold);
     const txByProduct = {};
     txs.forEach(t => { const k = t.product || '?'; if (!txByProduct[k]) txByProduct[k] = { count: 0, revenue: 0 }; txByProduct[k].count++; txByProduct[k].revenue += num(t.price); });
@@ -1396,6 +1780,14 @@ function buildAiAnalyticsExport() {
     L.push('');
     L.push('Commandes personnalisées : ' + customReq.length + (customReq.length ? ' (' + Object.entries(crStatus).map(([k, v]) => k + ' : ' + v).join(', ') + ')' : '') + '.');
     L.push('');
+    L.push('## 9b. Entonnoir de conversion (funnel)');
+    L.push('');
+    const funnelTotal = (st.funnel && st.funnel.total) || {};
+    const funnelReasons = (st.funnel && st.funnel.failedReasons) || {};
+    const funnelSteps = ['ticket_opened', 'code_attempted', 'code_validated', 'code_failed', 'menu_shown', 'product_selected', 'checkout_completed', 'delivered', 'upsell_offered', 'upsell_accepted', 'review_submitted', 'ticket_reminded', 'winback_sent', 'vip_offer_sent', 'drop_announced'];
+    table(['Étape', 'Total'], funnelSteps.map(s => [s, num(funnelTotal[s])]));
+    L.push('Raisons d\'échec de code : ' + (Object.keys(funnelReasons).length ? Object.entries(funnelReasons).map(([k, v]) => k + ' = ' + v).join(', ') : '—') + '.');
+    L.push('');
     L.push('## 10. Avis clients');
     L.push('');
     if (reviews.length) table(['Produit', 'Note', 'Commentaire'], reviews.slice(0, 50).map(r => [r.product || '?', r.rating + '/5', r.text || '—']));
@@ -1416,7 +1808,8 @@ function buildAiAnalyticsExport() {
         vouchers: { by_status: vStatus, success_values: vValues },
         promos, referrals: { referrers: refs.length, invited: refInvited, rewards: refRewards },
         subscriptions: { total: subs.length, active: subsActive, expiring_7d: subsSoon },
-        mystery_box: mb ? { enabled: !!mb.enabled, price: num(mb.price || 10) } : null,
+        mystery_box: mb ? { enabled: !!mb.enabled, price: num(mb.price || 15) } : null,
+        funnel: { total: funnelTotal, failed_reasons: funnelReasons, daily: (st.funnel && st.funnel.daily) || {} },
         customers_top25: spending.slice(0, 25).map(x => ({ client: who(x.u), spent: r2(x.v), purchases: purchasesOf(x.u) }))
     }));
     L.push('```');
@@ -1429,25 +1822,33 @@ function buildAiAnalyticsExport() {
 function logStat(type, value = 1, extraData = null) {
     const today = getParisDateStr();
     if (type === 'revenue') {
+        const hasProduct = !!(extraData && extraData.productId && extraData.productName);
+        // Revenue is only counted as a sale when a real product is attached.
+        // Voucher validation alone must not create a "?" transaction.
         memoryStats.revenue[today] = (memoryStats.revenue[today] || 0) + value;
         memoryStats.total_revenue += value;
         if (!Array.isArray(memoryStats.recent_transactions)) memoryStats.recent_transactions = [];
-        memoryStats.total_transactions += 1;
+        if (hasProduct) memoryStats.total_transactions += 1;
         if (!memoryStats.analytics) memoryStats.analytics = { tickets_opened: 0, hourly_sales: Array(24).fill(0) };
-        const currentHour = new Date().getHours();
-        memoryStats.analytics.hourly_sales[currentHour]++;
+        if (hasProduct) {
+            const currentHour = new Date().getHours();
+            memoryStats.analytics.hourly_sales[currentHour]++;
+        }
         if (extraData && extraData.username) {
             memoryStats.user_spending[extraData.username] = (memoryStats.user_spending[extraData.username] || 0) + value;
-            memoryStats.product_sales[extraData.productId] = (memoryStats.product_sales[extraData.productId] || 0) + 1;
-            if (!memoryStats.user_history[extraData.username]) memoryStats.user_history[extraData.username] = [];
-            memoryStats.user_history[extraData.username].unshift({ product: extraData.productName, price: value, date: new Date().toLocaleString('en-US') });
-            if (memoryStats.user_history[extraData.username].length > 20) memoryStats.user_history[extraData.username].pop();
-            memoryStats.recent_transactions.unshift({ username: extraData.username, product: extraData.productName, price: value, date: new Date().toLocaleString('en-US') });
-            
-            
-            addActivity('sale', `💰 £${value} Sale: ${extraData.username} bought ${extraData.productName}`);
-            notifyAdminPhone('NOUVELLE VENTE', `💰 +£${value}\n👤 Client: ${extraData.username}\n📦 Produit: ${extraData.productName}`);
-            systemLog('INFO', 'STORE', `Sale executed: £${value} - ${extraData.username} acquired ${extraData.productName}`);
+            if (hasProduct) {
+                memoryStats.product_sales[extraData.productId] = (memoryStats.product_sales[extraData.productId] || 0) + 1;
+                if (!memoryStats.user_history[extraData.username]) memoryStats.user_history[extraData.username] = [];
+                memoryStats.user_history[extraData.username].unshift({ product: extraData.productName, productId: extraData.productId, price: value, date: new Date().toLocaleString('en-US') });
+                if (memoryStats.user_history[extraData.username].length > 20) memoryStats.user_history[extraData.username].pop();
+                memoryStats.recent_transactions.unshift({ username: extraData.username, userId: extraData.userId || null, product: extraData.productName, productId: extraData.productId, price: value, date: new Date().toLocaleString('en-US') });
+                if (memoryStats.recent_transactions.length > 200) memoryStats.recent_transactions = memoryStats.recent_transactions.slice(0, 200);
+                addActivity('sale', `💰 £${value} Sale: ${extraData.username} bought ${extraData.productName}`);
+                notifyAdminPhone('NEW SALE', `💰 +£${value}\n👤 Customer: ${extraData.username}\n📦 Product: ${extraData.productName}`);
+                systemLog('INFO', 'STORE', `Sale executed: £${value} - ${extraData.username} acquired ${extraData.productName} [${extraData.productId}]`);
+            } else {
+                systemLog('INFO', 'STORE', `Voucher balance credited: £${value} for ${extraData.username} (no product yet)`);
+            }
         }
     } else if (type === 'joins') {
         memoryStats.joins[today] = (memoryStats.joins[today] || 0) + value;
@@ -1473,9 +1874,18 @@ function logStat(type, value = 1, extraData = null) {
         }
     } else if (type === 'custom_request') {
         if (!Array.isArray(memoryStats.custom_requests)) memoryStats.custom_requests = [];
-        memoryStats.custom_requests.unshift({ id: Date.now().toString(), username: extraData.username, userId: extraData.userId, product: extraData.productName, date: new Date().toLocaleString('en-US'), status: 'pending' });
-        notifyAdminPhone('NOUVELLE CUSTOM REQUEST', `💌 ${extraData.username} a demandé: ${extraData.productName}\n➡️ Vérifie le tableau Kanban sur le Dashboard.`);
+        memoryStats.custom_requests.unshift({ id: Date.now().toString(), username: extraData.username, userId: extraData.userId, product: extraData.productName, date: new Date().toLocaleString('en-US'), status: 'pending', reassured: true });
+        notifyAdminPhone('NEW CUSTOM REQUEST', `💌 ${extraData.username} requested: ${extraData.productName}\n➡️ Check the Kanban board on the Dashboard.`);
         systemLog('INFO', 'CUSTOM_REQ', `Custom request logged for ${extraData.username}: ${extraData.productName}`);
+        // Reassure the customer right away (48h promise)
+        try {
+            if (extraData.userId && client && client.users) {
+                const tpl = (memoryStats.messages && memoryStats.messages.custom_request_received) || "💌 **Thank you, {user}!** We received your custom request: **{product}**.\n\nOur team will reply within **48 hours** with next steps. Thank you for your patience! 💛";
+                client.users.fetch(extraData.userId).then(u => {
+                    if (u) return u.send(tpl.replace(/\{user\}/g, extraData.username || 'there').replace(/\{product\}/g, extraData.productName || 'Custom Request')).catch(() => {});
+                }).catch(() => {});
+            }
+        } catch (e) {}
     }
     memoryStats.last_update = Date.now();
     syncCloud(); 
@@ -2202,9 +2612,10 @@ async function sendShopSetup(channel, templateOverride = null) {
     const componentsToSend = [...buyRows, rowActions];
     
     const groupedProducts = {};
-    for (const [id, prod] of Object.entries(memoryStats.products)) {
+    for (const [id, prod] of Object.entries(memoryStats.products || {})) {
+        if (isArchivedProduct(prod)) continue;
         if (prod.stock && prod.stock !== "∞" && parseInt(prod.stock) <= 0) continue;
-        
+
         const showPrices = memoryStats.settings?.shop?.show_prices !== false;
         let catName = prod.category;
         if (!catName) {
@@ -2216,12 +2627,13 @@ async function sendShopSetup(channel, templateOverride = null) {
                 catName = `✨ ITEMS (£${prod.price})`;
             }
         }
-        
+
         if (!groupedProducts[catName]) groupedProducts[catName] = [];
+        const displayName = prod.featured ? `⭐ ${prod.name}` : prod.name;
         if (showPrices) {
-            groupedProducts[catName].push(`**${id}.** ${prod.name} — **${prod.price === "Custom" ? "Custom" : "£" + prod.price}**`);
+            groupedProducts[catName].push(`**${id}.** ${displayName} — **${prod.price === "Custom" ? "Custom" : "£" + prod.price}**`);
         } else {
-            groupedProducts[catName].push(`**${id}.** ${prod.name}`);
+            groupedProducts[catName].push(`**${id}.** ${displayName}`);
         }
     }
 
@@ -2268,18 +2680,18 @@ async function sendShopSetup(channel, templateOverride = null) {
         shopEmbed.setFooter({ text: 'The Reserve • Secure Delivery' });
     }
     else {
-        // Classic
+        // Classic — friendly, reassuring, conversion-focused
         shopEmbed.setColor('#10b981')
-            .setTitle('💎 VIP EXCLUSIVE MENU & PRICES 💎')
-            .setDescription('> *Instant automatic delivery directly in your DMs!* 🚀\n\n━━━━━━━━━━━━━━━━━━━━━━');
-            
+            .setTitle('💎 Welcome to the Shop 💎')
+            .setDescription('> *Instant, automatic delivery in your DMs — with a friendly team here if you need us.* 🚀💛\n\n━━━━━━━━━━━━━━━━━━━━━━');
+
         for (const [catName, items] of Object.entries(groupedProducts)) {
             if (!isFirst && items.length > 0) shopEmbed.addFields({ name: '\u200B', value: '\u200B' });
             shopEmbed.addFields({ name: catName, value: '> ' + items.join('\n> '), inline: true });
             isFirst = false;
         }
-        shopEmbed.addFields({ name: '━━━━━━━━━━━━━━━━━━━━━━\n🛒 HOW TO BUY IN 3 SIMPLE STEPS:', value: '> 1️⃣ **BUY** — Click a payment link below to get a voucher code.\n> 2️⃣ **REDEEM** — Click the green **📩 Redeem Code** button and paste your code.\n> 3️⃣ **RECEIVE** — Select your item and get it instantly in your DMs! 🚀\n\n🎁 **FREE ITEMS:** Use the **🔗 Get Referral Link** button to invite friends and earn rewards!' });
-        shopEmbed.setFooter({ text: 'Powered by Nexus Premium • Secure & Automatic 🔒' });
+        shopEmbed.addFields({ name: '━━━━━━━━━━━━━━━━━━━━━━\n🛒 HOW TO BUY IN 3 SIMPLE STEPS:', value: '> 1️⃣ **BUY** — Click a payment link below to get a voucher code.\n> 2️⃣ **REDEEM** — Click the green **📩 Redeem Code** button and paste your code in your private ticket.\n> 3️⃣ **RECEIVE** — Select your item and get it instantly in your DMs! 🚀\n\n🛡️ **Our promise:** if anything does not open, reply in your ticket and we will fix it free.\n👑 **VIP:** 20% off everything + early access to drops.\n🎁 **FREE REWARDS:** Use **🔗 Get Referral Link** to invite friends and earn a 30% reward at 10 invites!' });
+        shopEmbed.setFooter({ text: 'Nexus • Secure & Automatic 🔒 • We are here for you 💛' });
     }
 
     console.log("SENDING PREVIEW TO", channel.id, "EMBEDS:", JSON.stringify(shopEmbed.toJSON()), "COMPONENTS:", JSON.stringify(componentsToSend.map(c => c.toJSON())));
@@ -2334,6 +2746,8 @@ client.once('ready', async () => {
     });
     
     setInterval(checkSubscriptions, 60 * 60 * 1000);
+    setInterval(runGrowthJobs, 60 * 60 * 1000);
+    setTimeout(runGrowthJobs, 60 * 1000);
 
     const intervalHrs = memoryStats.bot_config?.backup_interval || 12;
     systemLog('INFO', 'SYSTEM', `Backup Scheduler initialized: Every ${intervalHrs} hours.`);
@@ -2465,11 +2879,12 @@ client.on('interactionCreate', async (interaction) => {
                 date: new Date().toLocaleString('en-US')
             });
             addActivity('review', `⭐ New ${numRating}/5 review submitted by ${interaction.user.username}`);
-            notifyAdminPhone('NOUVELLE REVIEW', `⭐ ${numRating}/5 par ${interaction.user.username}\nEn attente de validation sur le dashboard.`);
+            notifyAdminPhone('NEW REVIEW', `⭐ ${numRating}/5 by ${interaction.user.username}\nPending validation on the Dashboard.`);
             systemLog('INFO', 'REVIEWS', `New review submitted by ${interaction.user.username} [${numRating} Stars]`);
+            trackFunnel('review_submitted', { userId: interaction.user.id });
             syncCloud();
 
-            return await interaction.reply({ content: "✅ **Thank you!** Your review has been submitted to our team for moderation.", ephemeral: true }).catch(()=>{});
+            return await interaction.reply({ content: "✅ **Thank you so much!** 💛 Your review has been submitted to our team for moderation.", ephemeral: true }).catch(()=>{});
         }
         // ------------------------------------
 
@@ -2490,6 +2905,45 @@ client.on('interactionCreate', async (interaction) => {
                 return await interaction.showModal(modal).catch(()=>{});
             }
 
+            // --- 1-CLICK UPSELL (post-purchase, uses remaining voucher balance) ---
+            if (interaction.customId === 'upsell_skip') {
+                await interaction.deferUpdate().catch(() => {});
+                trackFunnel('upsell_declined', { userId: interaction.user.id });
+                return;
+            }
+            if (interaction.customId.startsWith('upsell_buy_')) {
+                const upsellId = interaction.customId.replace('upsell_buy_', '');
+                const state = interaction.channel ? channelStates.get(interaction.channel.id) : null;
+                const product = memoryStats.products[upsellId];
+                if (!product || isArchivedProduct(product)) {
+                    return interaction.reply({ content: "❌ This offer is no longer available. 💛", ephemeral: true }).catch(() => {});
+                }
+                if (!state || !state.pendingUpsell || state.pendingUpsell.id !== upsellId) {
+                    return interaction.reply({ content: "❌ This offer has expired. You can still buy it in the shop. 💛", ephemeral: true }).catch(() => {});
+                }
+                const price = state.pendingUpsell.price;
+                const leftover = state.leftoverBalance;
+                if (leftover !== Infinity && leftover < price) {
+                    return interaction.reply({ content: `❌ Your remaining balance (£${(leftover || 0).toFixed(2)}) is not enough for this item (£${price.toFixed(2)}). Please open a new ticket with a new voucher. 💛`, ephemeral: true }).catch(() => {});
+                }
+                await interaction.deferUpdate().catch(() => {});
+                state.pendingUpsell = null;
+                if (leftover !== Infinity) state.leftoverBalance = Math.max(0, leftover - price);
+                logStat('revenue', price, { username: interaction.user.username, userId: interaction.user.id, productId: upsellId, productName: product.name });
+                trackFunnel('upsell_accepted', { userId: interaction.user.id });
+                trackFunnel('delivered', { userId: interaction.user.id });
+                try {
+                    const embed = buildDeliveryEmbed(product.name, product.link);
+                    const row = new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId(`review_${upsellId}`).setLabel('⭐ Leave a Review').setStyle(ButtonStyle.Secondary));
+                    await interaction.user.send({ embeds: [embed], components: [row] }).catch(() => {});
+                    await interaction.channel.send(`✅ **${product.name}** added and delivered to your DMs! Thank you so much! 💛`).catch(() => {});
+                } catch (e) {
+                    await interaction.channel.send(`✅ **${product.name}** added! We could not DM you — please open your DMs and reply here so we can send it right away. 💛`).catch(() => {});
+                }
+                syncCloud();
+                return;
+            }
+
             if (interaction.customId === 'get_referral_link') {
                 await interaction.deferReply({ flags: 64 }).catch(() => {});
                 let invite = null;
@@ -2505,7 +2959,17 @@ client.on('interactionCreate', async (interaction) => {
                     const threshold = memoryStats.settings?.invite_reward_threshold || 10;
                     const current = refs ? refs.count : 0;
                     const total = refs ? refs.total_rewards : 0;
-                    const refEmbed = new EmbedBuilder().setColor('#10b981').setTitle('🔗 Your Exclusive Referral Link').setDescription(`Here is your permanent link to invite people:\n**${invite.url}**\n\n📊 **Your Progress:**\n> 🎯 **${current} / ${threshold}** invites for a free product.\n> 🏆 **${total}** rewards claimed.`).setFooter({ text: 'Invitations are automatically tracked!' });
+                    const totalInvites = refs ? (Array.isArray(refs.invited) ? refs.invited.length : current + total * threshold) : 0;
+                    // Public leaderboard (top 3 referrers by total invites)
+                    let leaderboard = "";
+                    try {
+                        const ranked = Object.entries(memoryStats.referrals || {})
+                            .map(([uid, r]) => ({ uid, name: r.username || uid, invites: Array.isArray(r.invited) ? r.invited.length : (parseInt(r.count || 0, 10) + parseInt(r.total_rewards || 0, 10) * threshold) }))
+                            .sort((a, b) => b.invites - a.invites)
+                            .slice(0, 3);
+                        if (ranked.length) leaderboard = "\n\n🏆 **Top referrers:**\n" + ranked.map((r, i) => `${["🥇", "🥈", "🥉"][i]} ${r.name} — ${r.invites} invites`).join("\n");
+                    } catch (e) {}
+                    const refEmbed = new EmbedBuilder().setColor('#10b981').setTitle('🔗 Your Exclusive Referral Link').setDescription(`Here is your permanent link to invite people:\n**${invite.url}**\n\n📊 **Your Progress:**\n> 🎯 **${current} / ${threshold}** invites for a **30% reward**.\n> 🏆 **${total}** rewards claimed (${totalInvites} total invites).\n\n💛 Thank you for sharing — every invite helps us grow!${leaderboard}`).setFooter({ text: 'Invitations are automatically tracked!' });
                     await interaction.editReply({ embeds: [refEmbed] }).catch(() => {});
                 } catch (e) { await interaction.editReply({ content: "❌ Error generating invite. Tell the admin to check bot permissions." }).catch(() => {}); }
                 return;
@@ -2517,7 +2981,7 @@ client.on('interactionCreate', async (interaction) => {
                 const state = channelStates.get(interaction.channel.id) || {};
                 state.closeRequested = true;
                 channelStates.set(interaction.channel.id, state);
-                await interaction.channel.send({ content: "✅ Request to close ticket sent to staff. Please wait." }).catch(()=>{});
+                await interaction.channel.send({ content: "✅ **Got it!** Your request to close this ticket has been sent to our team — we will tidy this up shortly. Thank you! 💛" }).catch(()=>{});
                 
                 // Broadcast to dashboard
                 global.broadcastToDashboard('close_request', {
@@ -2537,7 +3001,7 @@ client.on('interactionCreate', async (interaction) => {
                     // 🩹 Plus de clic "silencieux" : on répond toujours au client
                     const lockedName = 'shop-' + (interaction.user.username.toLowerCase().replace(/[^a-z0-9]/g, '') || interaction.user.id);
                     const lockedCh = interaction.guild.channels.cache.find(c => c.name === lockedName);
-                    await interaction.reply({ content: lockedCh ? `✅ Your ticket is ready: <#${lockedCh.id}>` : '⏳ Your ticket is being created, please wait a few seconds...', ephemeral: true }).catch(() => {});
+                    await interaction.reply({ content: lockedCh ? `✅ Your private shop channel is ready: <#${lockedCh.id}> 💛` : '⏳ Your private shop channel is being created — just a few seconds! ✨', ephemeral: true }).catch(() => {});
                     return;
                 }
                 userTicketLocks.add(interaction.user.id);
@@ -2546,7 +3010,7 @@ client.on('interactionCreate', async (interaction) => {
                 try {
 
                 // ⚡ Accusé de réception envoyé sans attendre : la création du salon démarre en même temps
-                const nxAckP = interaction.reply({ content: '⏳ Channel is being created, please wait...', ephemeral: true }).catch(() => {});
+                const nxAckP = interaction.reply({ content: '⏳ Creating your private shop channel, please wait just a moment... ✨', ephemeral: true }).catch(() => {});
                 const nxEdit = async (o) => { await nxAckP; return interaction.editReply(o); };
 
                 const rawName = interaction.user.username.toLowerCase().replace(/[^a-z0-9]/g, '');
@@ -2562,15 +3026,25 @@ client.on('interactionCreate', async (interaction) => {
                     try {
                         const recent = await existingChannel.messages.fetch({ limit: 20 });
                         if (!recent.some(m => m.author && m.author.id === client.user.id)) {
-                            if (!channelStates.has(existingChannel.id)) channelStates.set(existingChannel.id, { validated: false, processing: false, promo: null, redeemed: false, cart: [], cartTotal: 0, balance: 0 });
+                            if (!channelStates.has(existingChannel.id)) channelStates.set(existingChannel.id, { validated: false, processing: false, promo: null, redeemed: false, cart: [], cartItems: [], cartTotal: 0, balance: 0, openedAt: Date.now(), userId: interaction.user.id, username: interaction.user.username });
+                            const repairBuyRows = [];
+                            try {
+                                let cur = [];
+                                for (const linkObj of Object.values(memoryStats.buy_links || {})) {
+                                    if (!linkObj || !linkObj.url) continue;
+                                    cur.push(new ButtonBuilder().setLabel(linkObj.label || '💳 Buy').setStyle(ButtonStyle.Link).setURL(linkObj.url));
+                                    if (cur.length === 5) { repairBuyRows.push(new ActionRowBuilder().addComponents(cur)); cur = []; }
+                                }
+                                if (cur.length) repairBuyRows.push(new ActionRowBuilder().addComponents(cur));
+                            } catch (e) {}
                             const repairRow = new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('help_find_key').setLabel('🔑 Where is my key?').setStyle(ButtonStyle.Primary), new ButtonBuilder().setCustomId('open_support_ticket').setLabel('🎧 Need help').setStyle(ButtonStyle.Secondary), new ButtonBuilder().setCustomId('request_close_ticket').setLabel('🔒 Request Close').setStyle(ButtonStyle.Danger));
-                            const hasItems = Object.values(memoryStats.products || {}).some(p => !(p.stock && p.stock !== "∞" && parseInt(p.stock) <= 0)) || (memoryStats.mystery_box && memoryStats.mystery_box.enabled);
+                            const hasItems = Object.values(memoryStats.products || {}).some(p => !isArchivedProduct(p) && !(p.stock && p.stock !== "∞" && parseInt(p.stock) <= 0)) || (memoryStats.mystery_box && memoryStats.mystery_box.enabled);
                             const tpl = hasItems ? memoryStats.messages.shop_welcome : memoryStats.messages.shop_empty;
-                            await existingChannel.send({ content: tpl.replace('{user}', '<@' + interaction.user.id + '>'), components: [repairRow] });
+                            await existingChannel.send({ content: tpl.replace('{user}', '<@' + interaction.user.id + '>'), components: [...repairBuyRows.slice(0, 4), repairRow] });
                             systemLog('INFO', 'TICKET_SYS', `Welcome message re-sent in empty ticket ${existingChannel.name}`);
                         }
                     } catch (e) { systemLog('WARN', 'TICKET_SYS', `Could not check/repair ticket ${existingChannel.name}: ${e.message}`); }
-                    return nxEdit({ content: `✅ You already have an open ticket: <#${existingChannel.id}>` }).catch(() => {});
+                    return nxEdit({ content: `✅ You already have an open shop ticket right here: <#${existingChannel.id}> 💛` }).catch(() => {});
                 }
 
                 if (!memoryStats.analytics) memoryStats.analytics = { tickets_opened: 0, hourly_sales: Array(24).fill(0) };
@@ -2599,31 +3073,61 @@ client.on('interactionCreate', async (interaction) => {
                 if (channel) {
                     addActivity('ticket', `🎫 New shop ticket opened by ${interaction.user.username}`);
                     systemLog('INFO', 'TICKET_SYS', `Shop ticket generated for ${interaction.user.username}`);
-                    channelStates.set(channel.id, { validated: false, processing: false, promo: null, redeemed: false, cart: [], cartTotal: 0, balance: 0 });
-                    
+                    trackFunnel('ticket_opened', { userId: interaction.user.id });
+                    channelStates.set(channel.id, { validated: false, processing: false, promo: null, redeemed: false, cart: [], cartItems: [], cartTotal: 0, balance: 0, openedAt: Date.now(), userId: interaction.user.id, username: interaction.user.username });
+
                     let optCount = 0;
-                    for (const id in memoryStats.products) {
+                    for (const id in (memoryStats.products || {})) {
                         const p = memoryStats.products[id];
+                        if (isArchivedProduct(p)) continue;
                         if (p.stock && p.stock !== "∞" && parseInt(p.stock) <= 0) continue;
                         optCount++;
                     }
-                // 🐛 FIX: 'pmenu' n'existe pas ici (ReferenceError => ticket vide sans message de bienvenue).
-                // La Mystery Box est ajoutée au menu produits après validation du code.
+                // Mystery Box is added to the product menu after code validation.
                 if (memoryStats.mystery_box && memoryStats.mystery_box.enabled && optCount < 25) optCount++;
 
-                    
-                    
                     const closeBtnRow = new ActionRowBuilder().addComponents(
                         new ButtonBuilder().setCustomId('help_find_key').setLabel('🔑 Where is my key?').setStyle(ButtonStyle.Primary),
                         new ButtonBuilder().setCustomId('open_support_ticket').setLabel('🎧 Need help').setStyle(ButtonStyle.Secondary),
                         new ButtonBuilder().setCustomId('request_close_ticket').setLabel('🔒 Request Close').setStyle(ButtonStyle.Danger)
                     );
+                    // Buy buttons inside the ticket (no need to go back to the shop channel)
+                    const ticketBuyRows = [];
+                    try {
+                        let cur = [];
+                        for (const linkObj of Object.values(memoryStats.buy_links || {})) {
+                            if (!linkObj || !linkObj.url) continue;
+                            cur.push(new ButtonBuilder().setLabel(linkObj.label || '💳 Buy').setStyle(ButtonStyle.Link).setURL(linkObj.url));
+                            if (cur.length === 5) { ticketBuyRows.push(new ActionRowBuilder().addComponents(cur)); cur = []; }
+                        }
+                        if (cur.length) ticketBuyRows.push(new ActionRowBuilder().addComponents(cur));
+                    } catch (e) {}
                     const welcomeTpl = optCount > 0 ? memoryStats.messages.shop_welcome : memoryStats.messages.shop_empty;
-                    // ⚡ Message "prêt" + message de bienvenue envoyés en parallèle
                     await Promise.all([
-                        channel.send({ content: welcomeTpl.replace('{user}', '<@' + interaction.user.id + '>'), components: [closeBtnRow] }).catch(() => {}),
+                        channel.send({ content: welcomeTpl.replace('{user}', '<@' + interaction.user.id + '>'), components: [...ticketBuyRows.slice(0, 4), closeBtnRow] }).catch(() => {}),
                         nxEdit({ content: memoryStats.messages.ticket_ready.replace('{channel}', '<#' + channel.id + '>') }).catch(() => {})
                     ]);
+                    // Friendly 10-minute reminder if no code was pasted yet (abandoned ticket rescue)
+                    const ticketChannelId = channel.id;
+                    const ticketUserId = interaction.user.id;
+                    setTimeout(() => {
+                        try {
+                            const st = channelStates.get(ticketChannelId);
+                            if (!st || st.validated || st.redeemed) return;
+                            const ch = client.channels.cache.get(ticketChannelId);
+                            if (!ch) return;
+                            const tpl = (memoryStats.messages && memoryStats.messages.ticket_reminder) || "👋 Hi {user}! Just a friendly reminder — paste your Rewarble key here when you are ready. 💛";
+                            ch.send({ content: tpl.replace('{user}', '<@' + ticketUserId + '>') }).catch(() => {});
+                            trackFunnel('ticket_reminded', { userId: ticketUserId });
+                        } catch (e) {}
+                    }, 10 * 60 * 1000);
+                    // Next-day win-back queue (persisted, handled by growth job)
+                    try {
+                        if (!memoryStats.growth) memoryStats.growth = { winbacks: [], vipOffersSent: {}, lastDropKey: "", lastPurchaseAt: {}, lastFunnelAlertAt: 0 };
+                        if (!Array.isArray(memoryStats.growth.winbacks)) memoryStats.growth.winbacks = [];
+                        memoryStats.growth.winbacks.push({ userId: ticketUserId, username: interaction.user.username, channelId: ticketChannelId, dueAt: Date.now() + 24 * 60 * 60 * 1000, sent: false });
+                        if (memoryStats.growth.winbacks.length > 200) memoryStats.growth.winbacks = memoryStats.growth.winbacks.slice(-200);
+                    } catch (e) {}
                 } else {
                     await nxEdit({ content: `❌ Error creating the room.` }).catch(() => {}); 
                 }
@@ -2684,7 +3188,7 @@ client.on('interactionCreate', async (interaction) => {
                     addActivity('ticket', `🎧 New support ticket opened by ${interaction.user.username}`);
                     systemLog('INFO', 'TICKET_SYS', `Support ticket generated for ${interaction.user.username}`);
                     const supportRow = new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('request_close_ticket').setLabel('🔒 Close Ticket').setStyle(ButtonStyle.Danger));
-                    await channel.send({ content: `🎧 **Support Ticket for <@${interaction.user.id}>**\nPlease describe your issue in one message (order, voucher code, screenshot...). A team member will answer you here as soon as possible.`, components: [supportRow] }).catch(() => {});
+                    await channel.send({ content: `👋 **Welcome to Support, <@${interaction.user.id}>!** 💛\n\nPlease tell us how we can help in one message (for example: your order details, voucher key, or a screenshot).\n🛡️ **Rest assured:** a real team member will reply right here as soon as possible and make sure everything is sorted out for you! ✨`, components: [supportRow] }).catch(() => {});
                     await interaction.editReply({ content: memoryStats.messages.ticket_ready.replace('{channel}', '<#' + channel.id + '>') }).catch(() => {});
                 } else {
                     await interaction.editReply({ content: `❌ Error creating the room.` }).catch(() => {});
@@ -2695,42 +3199,46 @@ client.on('interactionCreate', async (interaction) => {
         
         if (interaction.isStringSelectMenu() && interaction.customId === 'product_select') {
             const state = interaction.channel ? channelStates.get(interaction.channel.id) : null;
-            
+
             if (!state) {
-                return await interaction.reply({ content: "❌ Session expired or invalid channel state. Please close this ticket and open a new one.", ephemeral: true }).catch(()=>{});
+                return await interaction.reply({ content: "❌ Session expired or invalid channel state. Please close this ticket and open a new one. 💛", ephemeral: true }).catch(()=>{});
             }
 
             if (state.validated || state.processing) {
-                return await interaction.reply({ content: "❌ **SECURITY ALERT:** Order is already being processed or has been redeemed.", ephemeral: true }).catch(()=>{});
+                return await interaction.reply({ content: "❌ **Order already in progress.** Please wait a moment — your items are being prepared. 💛", ephemeral: true }).catch(()=>{});
             }
-            
+
             state.processing = true;
+            trackFunnel('product_selected', { userId: interaction.user.id });
 
             try {
                 let total = 0;
                 let cartList = "";
                 let hasCustom = false;
-                
+                state.cartItems = [];
+
                 state.cart = interaction.values;
-                
+
                 for (const selected of state.cart) {
                     let product = memoryStats.products[selected];
-                    
+
                     if (selected === 'mystery_box' && memoryStats.mystery_box && memoryStats.mystery_box.enabled) {
                         product = {
                             name: "🎁 Mystery Box",
-                            price: memoryStats.mystery_box.price || 10,
+                            price: memoryStats.mystery_box.price || 15,
                             category: "MYSTERY"
                         };
                     }
                     if (!product) continue;
-                    
+                    if (isArchivedProduct(product)) continue;
+
                     if (product.price === "Custom") {
                         hasCustom = true;
                         cartList += `- ${product.name} (Custom Request)\n`;
+                        state.cartItems.push({ id: selected, name: product.name, price: 0, isCustom: true });
                     } else {
                         let price = parseFloat(product.price);
-                        
+
                         let isVIPPurchase = selected === "VIP" || (product.category && product.category.includes("SUBSCRIPTION"));
                         let appliedDiscount = 0;
                         if (!isVIPPurchase && memoryStats.subscriptions && memoryStats.subscriptions[interaction.user.id]) {
@@ -2739,37 +3247,47 @@ client.on('interactionCreate', async (interaction) => {
                         if (state.promo && !isVIPPurchase) {
                             appliedDiscount = Math.max(appliedDiscount, state.promo.discount);
                         }
-                        
+
                         if (appliedDiscount > 0) price = Math.max(0, price - (price * appliedDiscount / 100));
-                        
+
                         total += price;
                         cartList += `- ${product.name} (£${price.toFixed(2)})` + (appliedDiscount > 0 ? ' *(Discount applied)*' : '') + `\n`;
+                        state.cartItems.push({ id: selected, name: product.name, price: Math.round(price * 100) / 100, isVIP: !!isVIPPurchase });
                     }
                 }
-                
-                state.cartTotal = total;
+
+                state.cartTotal = Math.round(total * 100) / 100;
                 
                 if (state.balance === undefined) {
                     state.processing = false;
-                    return await interaction.reply({ content: `❌ Error: No balance available. Please enter a code first.`, ephemeral: true }).catch(() => {});
+                    return await interaction.reply({ content: `💡 **Almost there!** Please paste your Rewarble voucher key in the chat first so we can credit your balance. 💛`, ephemeral: true }).catch(() => {});
                 }
 
                 if (state.balance < state.cartTotal) {
                     state.processing = false;
-                    return await interaction.reply({ content: `❌ **Error:** Your cart total (£${state.cartTotal.toFixed(2)}) exceeds your available balance (£${state.balance.toFixed(2)}). Please select fewer items.`, ephemeral: true }).catch(() => {});
+                    return await interaction.reply({ content: `💛 **Quick heads-up:** your selected items total **£${state.cartTotal.toFixed(2)}**, while your available voucher balance is **£${state.balance.toFixed(2)}**.\n👉 Simply uncheck an item in the menu above so the total fits your balance — your balance is completely safe! ✨`, ephemeral: true }).catch(() => {});
                 }
 
                 state.validated = true;
-                if (state.promo) {
+                state.redeemed = true;
+                if (state.promo && memoryStats.promo_codes[state.promo.name]) {
                     memoryStats.promo_codes[state.promo.name].used++;
                 }
+                trackFunnel('checkout_completed', { userId: interaction.user.id });
 
-                await interaction.update({ content: `📦 **Processing your order... The menu has been locked.**\n\n${cartList}\n💰 **Total paid: £${state.cartTotal.toFixed(2)}**`, components: [] }).catch(() => {});
-                
+                await interaction.update({ content: `📦 **Processing your order... The menu has been locked.**\n\n${cartList}\n💰 **Total paid: £${state.cartTotal.toFixed(2)}**\n\n💛 Thank you! Your items are on their way to your DMs.`, components: [] }).catch(() => {});
+
+                const priceById = {};
+                for (const item of (state.cartItems || [])) priceById[item.id] = item.price;
+                const leftoverBalance = (state.balance === Infinity) ? Infinity : Math.max(0, (state.balance || 0) - state.cartTotal);
+                state.leftoverBalance = leftoverBalance;
+                let upsellCandidate = null;
+
                 for(const selected of state.cart) {
                     let product = null;
                     let isMysteryBox = false;
                     let dropTier = null;
+                    let resolvedId = selected;
 
                     if (selected === 'mystery_box' && memoryStats.mystery_box && memoryStats.mystery_box.enabled) {
                         isMysteryBox = true;
@@ -2782,11 +3300,12 @@ client.on('interactionCreate', async (interaction) => {
                                 break;
                             }
                         }
-                        
+
                         if (dropTier && memoryStats.products[dropTier.productId]) {
                             product = memoryStats.products[dropTier.productId];
+                            resolvedId = dropTier.productId;
                             await interaction.channel.send(`🎉 **MYSTERY BOX OPENED!**\nYou unboxed: **${product.name}** (${dropTier.tierName} Tier)!`).catch(()=>{});
-                            
+
                             if (dropTier.announce) {
                                 try {
                                     const shopChan = await client.channels.fetch(SHOP_CHANNEL_ID).catch(() => null);
@@ -2794,32 +3313,37 @@ client.on('interactionCreate', async (interaction) => {
                                         const embed = new EmbedBuilder()
                                             .setColor('#ff9f0a')
                                             .setTitle('🎲 MYSTERY BOX DROP!')
-                                            .setDescription(`<@${interaction.user.id}> just unboxed a **${dropTier.tierName}** item: **${product.name}**!\n\nGet yours now in the shop!`);
+                                            .setDescription(`<@${interaction.user.id}> just unboxed a **${dropTier.tierName}** item: **${product.name}**! 🔥\n\nGet yours now in the shop — instant delivery!`);
                                         await shopChan.send({ embeds: [embed] }).catch(()=>{});
                                     }
                                 } catch(e) {}
                             }
                         } else {
-                            product = Object.values(memoryStats.products)[0]; 
-                            await interaction.channel.send(`🎉 **MYSTERY BOX OPENED!**\nYou unboxed: **${product?.name}**!`).catch(()=>{});
+                            product = Object.values(memoryStats.products || {}).find(p => p && !p.archived && !p.isBundle) || null;
+                            if (product) await interaction.channel.send(`🎉 **MYSTERY BOX OPENED!**\nYou unboxed: **${product.name}**!`).catch(()=>{});
                         }
                     } else {
                         product = memoryStats.products[selected];
                     }
 
                     if(!product) continue;
-                    
+
                     if (product.price === "Custom") {
                         logStat('custom_request', 0, { username: interaction.user.username, userId: interaction.user.id, productName: product.name });
                         continue;
                     }
-                    
+
                     if (product.stock && product.stock !== "∞") {
                         let s = parseInt(product.stock);
-                        if (!isNaN(s) && s > 0) memoryStats.products[selected].stock = (s - 1).toString();
+                        if (!isNaN(s) && s > 0 && memoryStats.products[selected]) memoryStats.products[selected].stock = (s - 1).toString();
                     }
-                    
-                    let isVIPPurchase = selected === "VIP" || (product.category && product.category.includes("SUBSCRIPTION"));
+
+                    const paidPrice = (priceById[selected] !== undefined) ? priceById[selected] : parseFloat(product.price) || 0;
+                    const isVIPPurchase = selected === "VIP" || (product.category && product.category.includes("SUBSCRIPTION"));
+
+                    // Record the real sale with correct product attribution (fixes "?" / undefined)
+                    logStat('revenue', paidPrice, { username: interaction.user.username, userId: interaction.user.id, productId: resolvedId, productName: isMysteryBox ? `🎁 Mystery Box — ${product.name}` : product.name });
+
                     if (isVIPPurchase) {
                         const now = Date.now();
                         const thirtyDays = 30 * 24 * 60 * 60 * 1000;
@@ -2835,28 +3359,71 @@ client.on('interactionCreate', async (interaction) => {
                             await member.roles.add(VIP_ROLE_ID).catch(()=>{});
                             const reviewRowVIP = new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId(`review_${selected}`).setLabel('⭐ Leave a Review').setStyle(ButtonStyle.Secondary));
                             await interaction.user.send({ content: memoryStats.messages.vip_welcome, components: [reviewRowVIP] }).catch(()=>{});
+                            trackFunnel('delivered', { userId: interaction.user.id });
                         } catch(e) {}
                     } else {
-                        const successEmbed = new EmbedBuilder().setColor('#10b981').setTitle((memoryStats.messages.checkout_success_dm || '✨ Purchase Successful: {product}').replace('{product}', product.name)).setDescription(`🔗 ${product.link || 'Link not configured.'}`);
-                        const reviewRow = new ActionRowBuilder().addComponents(
-                            new ButtonBuilder().setCustomId(`review_${selected}`).setLabel('⭐ Leave a Review').setStyle(ButtonStyle.Secondary)
-                        );
-                        try {
-                            await interaction.user.send({ embeds: [successEmbed], components: [reviewRow] });
-                        } catch(e) {
-                            await interaction.channel.send((memoryStats.messages.checkout_failed_dm || '').replace('{product}', product.name)).catch(()=>{});
+                        // Bundle: deliver each component link
+                        const deliverables = [];
+                        if (product.isBundle) {
+                            const ids = resolveBundleIds(product);
+                            if (ids.length) {
+                                for (const bid of ids) {
+                                    const bp = memoryStats.products[bid];
+                                    if (bp && bp.link) deliverables.push({ name: bp.name, link: bp.link });
+                                }
+                            }
+                            if (!deliverables.length && product.link) deliverables.push({ name: product.name, link: product.link });
+                        } else {
+                            deliverables.push({ name: product.name, link: product.link });
+                        }
+                        let deliveredOk = false;
+                        for (const d of deliverables) {
+                            const successEmbed = buildDeliveryEmbed(d.name, d.link);
+                            const reviewRow = new ActionRowBuilder().addComponents(
+                                new ButtonBuilder().setCustomId(`review_${selected}`).setLabel('⭐ Leave a Review').setStyle(ButtonStyle.Secondary)
+                            );
+                            try {
+                                await interaction.user.send({ embeds: [successEmbed], components: [reviewRow] });
+                                deliveredOk = true;
+                            } catch(e) {
+                                await interaction.channel.send((memoryStats.messages.checkout_failed_dm || '').replace('{product}', d.name)).catch(()=>{});
+                            }
+                        }
+                        if (deliveredOk) trackFunnel('delivered', { userId: interaction.user.id });
+                        // Remember first upsell opportunity for post-purchase offer
+                        if (!upsellCandidate && product.upsellId && memoryStats.products[product.upsellId] && !state.cart.includes(product.upsellId)) {
+                            upsellCandidate = { id: product.upsellId, product: memoryStats.products[product.upsellId], discount: parseInt(product.upsellDiscount || 20, 10) || 20 };
                         }
                     }
                 }
                 syncCloud();
-                
-                let responseMsg = `✅ **Products delivered to your DMs!** Closing ticket in 5 seconds...`;
+
+                // 1-click post-purchase upsell using remaining voucher balance
+                if (upsellCandidate && leftoverBalance !== 0) {
+                    try {
+                        const upPriceRaw = parseFloat(upsellCandidate.product.price) || 0;
+                        const upPrice = Math.max(0, upPriceRaw - (upPriceRaw * upsellCandidate.discount / 100));
+                        const canAfford = (leftoverBalance === Infinity) || (leftoverBalance >= upPrice);
+                        if (canAfford && upPrice > 0) {
+                            const tpl = (memoryStats.messages && memoryStats.messages.upsell_offer) || "🔥 **One more thing!** You may also love **{upsell}** — get it now with **-{discount}%** using your remaining balance. 💛";
+                            const upsellRow = new ActionRowBuilder().addComponents(
+                                new ButtonBuilder().setCustomId(`upsell_buy_${upsellCandidate.id}`).setLabel(`🔥 Add ${upsellCandidate.product.name} (£${upPrice.toFixed(2)})`).setStyle(ButtonStyle.Success),
+                                new ButtonBuilder().setCustomId('upsell_skip').setLabel('No thanks 💛').setStyle(ButtonStyle.Secondary)
+                            );
+                            await interaction.channel.send({ content: tpl.replace('{user}', '<@' + interaction.user.id + '>').replace('{product}', (state.cartItems[0] ? state.cartItems[0].name : 'your order')).replace('{upsell}', upsellCandidate.product.name).replace('{discount}', String(upsellCandidate.discount)), components: [upsellRow] }).catch(() => {});
+                            state.pendingUpsell = { id: upsellCandidate.id, price: Math.round(upPrice * 100) / 100, discount: upsellCandidate.discount };
+                            trackFunnel('upsell_offered', { userId: interaction.user.id });
+                        }
+                    } catch (e) {}
+                }
+
+                let responseMsg = (memoryStats.messages.checkout_complete_channel || "✅ **Products delivered to your DMs!** Thank you! 💛");
                 if (hasCustom) {
-                    responseMsg += `\n📩 **Custom item detected.** An admin will contact you shortly to review your request.`;
+                    responseMsg += `\n📩 **Custom item detected.** Our team will contact you within 48 hours to review your request. 💛`;
                 }
                 await interaction.channel.send(responseMsg).catch(()=>{});
-                
-                setTimeout(() => { channelStates.delete(interaction.channel.id); interaction.channel.delete().catch(()=>{}); }, 5000);
+
+                setTimeout(() => { channelStates.delete(interaction.channel.id); interaction.channel.delete().catch(()=>{}); }, 60000);
 
             } catch (err) {
                 state.processing = false;
@@ -2884,8 +3451,8 @@ client.on('messageCreate', async (message) => {
 
         if (message.author.id === ADMIN_DISCORD_ID) {
             if (message.content === '!setup') { await sendShopSetup(message.channel); return; }
-            if (message.content === '!testalert' && global.nxMonitor) { const r = await global.nxMonitor.test(); await message.reply(`🔔 Alerte de test envoyée — MP : ${r.dm ? '✅' : '❌'} | Push ntfy : ${r.push ? '✅' : '—'} (sujet \`${global.nxMonitor.ntfyTopic()}\`)`).catch(() => {}); return; }
-            if (message.content === '!alerts' && global.nxMonitor) { const st = global.nxMonitor.status(); await message.reply(st.active.length ? '🔴 **Problèmes en cours :**\n' + st.active.map(a => `• ${a.title} — depuis ${new Date(a.since).toLocaleTimeString('fr-BE', { timeZone: 'Europe/Brussels', hour: '2-digit', minute: '2-digit' })}`).join('\n') : '✅ Aucun problème détecté.').catch(() => {}); return; }
+            if (message.content === '!testalert' && global.nxMonitor) { const r = await global.nxMonitor.test(); await message.reply(`🔔 Test alert sent — DM: ${r.dm ? '✅' : '❌'} | ntfy push: ${r.push ? '✅' : '—'} (topic \`${global.nxMonitor.ntfyTopic()}\`)`).catch(() => {}); return; }
+            if (message.content === '!alerts' && global.nxMonitor) { const st = global.nxMonitor.status(); await message.reply(st.active.length ? '🔴 **Ongoing issues:**\n' + st.active.map(a => `• ${a.title} — since ${new Date(a.since).toLocaleTimeString('en-GB', { timeZone: 'Europe/Brussels', hour: '2-digit', minute: '2-digit' })}`).join('\n') : '✅ No issues detected.').catch(() => {}); return; }
             if (message.content === '!report' && global.nxMonitor) { await global.nxMonitor.dailyReport(true); return; }
             if (message.content.startsWith('!say ')) {
                 const textToSend = message.content.substring(5);
@@ -2929,20 +3496,20 @@ client.on('messageCreate', async (message) => {
            if (Date.now() - lastAuto < 3 * 60 * 1000) return;
            global.nxSupportReplyAt.set(message.channel.id, Date.now());
            try {
-               let catalogStr = Object.values(memoryStats.products).map(p => p.name + " (£" + p.price + ")").join(", ");
+               let catalogStr = Object.values(getActiveProducts()).map(p => p.name + (p.price === "Custom" ? " (Custom)" : " (£" + p.price + ")")).join(", ");
                let userMsg = message.content.toLowerCase();
                
-               let replyText = "Our human team will be with you shortly! In the meantime, could you provide more details?";
+               let replyText = "💛 Thank you for reaching out! Our friendly team has received your message and will reply right here very soon. Feel free to share any extra details or screenshots in the meantime! ✨";
                let sentiment = "Neutral";
                
                const hasWord = (w) => new RegExp('(^|[^a-z])' + w + '([^a-z]|$)').test(userMsg);
                if (hasWord("price") || hasWord("prices") || hasWord("cost") || userMsg.includes("how much")) {
-                   replyText = "It looks like you're asking about prices. Here is our current catalog:\n" + catalogStr;
+                   replyText = "✨ Happy to help with pricing! Here is our current active catalogue:\n" + (catalogStr || "Check the shop channel for our latest items!") + "\n\n👑 *Tip: VIP members save 20% on everything, and our Bundles give you instant savings!* 💛";
                } else if (hasWord("refund") || hasWord("scam") || userMsg.includes("not working") || hasWord("broken")) {
-                   replyText = "I'm sorry you are experiencing issues. Please provide your order ID or voucher code, and an admin will review this immediately.";
+                   replyText = "🛡️ **Please don't worry — we've got you covered!** 💛\nIf anything did not work as expected, please share the item name or your voucher code right here. A team member will review it with top priority and replace or resolve it for you free of charge!";
                    sentiment = "Urgent";
-               } else if (hasWord("hello") || hasWord("hi") || hasWord("hey") || hasWord("help") || hasWord("bonjour") || hasWord("salut")) {
-                   replyText = "Hello! Welcome to support. How can we help you today? You can ask me about our products or state your issue for a human admin.";
+               } else if (hasWord("hello") || hasWord("hi") || hasWord("hey") || hasWord("help")) {
+                   replyText = "👋 **Hello and welcome to Support!** 💛\nHow can we brighten your day? Tell us your question or share your order details here, and our team will take great care of you shortly! ✨";
                    sentiment = "Happy";
                }
                
@@ -2964,7 +3531,7 @@ client.on('messageCreate', async (message) => {
         if (message.channel?.name?.startsWith('shop-')) {
             if (memoryStats.blacklist && memoryStats.blacklist.includes(message.author.id)) return;
             if (memoryStats.settings && memoryStats.settings.maintenance && memoryStats.settings.maintenance.active && message.author.id !== ADMIN_DISCORD_ID) {
-                return message.reply('Le bot est actuellement en maintenance.').catch(()=>{});
+                return message.reply('🚧 The shop is currently under maintenance — we will be back very soon. Your codes are safe. 💛').catch(()=>{});
             }
             let state = channelStates.get(message.channel.id); 
             if (!state) {
@@ -2997,6 +3564,7 @@ client.on('messageCreate', async (message) => {
                     const tplOrder = (memoryStats.messages && memoryStats.messages.order_number_hint) ||
                         "⚠️ **This is your order number, not your voucher code!**\n\n`{code}` is the **order number** of your purchase. It can't be redeemed here.\n🔑 You need to paste the **Rewarble serial key** (the voucher code itself).\n\n📍 **Where to find it:** open the site where you bought the voucher → **My orders** → your Rewarble order → **Reveal / Show key**. Copy that key and paste it here.";
                     await message.reply(tplOrder.replace(/\{code\}/g, orderNo)).catch(() => {});
+                    trackFunnel('code_failed', { userId: message.author.id, reason: 'order_number' });
                     systemLog('INFO', 'VALIDATION', `Order number ${orderNo} pasted instead of a Rewarble key by ${message.author.username} — hint sent`);
                     if (!Array.isArray(memoryStats.voucher_log)) memoryStats.voucher_log = [];
                     memoryStats.voucher_log.unshift({ code: orderNo, username: message.author.username, userId: message.author.id, channelId: message.channel.id, channelName: message.channel.name || '', value: 0, status: 'order_number', timestamp: new Date().toISOString() });
@@ -3027,10 +3595,12 @@ client.on('messageCreate', async (message) => {
             const isChatter = input.includes(' ') || input.length > 25 || (!input.match(/[0-9]/) && !isPromo && !isTest);
             
             if (isChatter) {
-                await message.reply('🤖 **I couldn\'t find a Rewarble key in your message.**\nThis ticket is automatic: paste **only your Rewarble key** (copy it from your order) and the menu will appear.\n\n🔑 Can\'t find it? Press **Where is my key?** above.\n🎧 Need a human? Press **Need help**.').catch(()=>{});
+                await message.reply('🤖 **I couldn\'t find a Rewarble key in your message.**\nThis ticket is automatic: paste **only your Rewarble key** (copy it from your order) and the menu will appear.\n\n🔑 Can\'t find it? Press **Where is my key?** above.\n🎧 Need a human? Press **Need help** — we reply within a few minutes during peak hours. 💛').catch(()=>{});
                 state.processing = false;
                 return;
             }
+
+            trackFunnel('code_attempted', { userId: message.author.id });
 
             let promoApplied = null;
             try {
@@ -3056,6 +3626,7 @@ client.on('messageCreate', async (message) => {
                 }
 
                 if (!promoApplied && !TEST_VOUCHERS[input] && input.length < 8) {
+                    trackFunnel('code_failed', { userId: message.author.id, reason: 'invalid_format' });
                     await message.reply(memoryStats.messages.invalid_code || '❌ Invalid format. Please enter a valid Rewarble code or Promo code.').catch(()=>{});
                     state.processing = false;
                     return;
@@ -3084,7 +3655,7 @@ client.on('messageCreate', async (message) => {
 
                 if (!promoApplied && !TEST_VOUCHERS[input]) {
                     if (Date.now() < rewarbleCircuitBreaker.nextTry) {
-                        message.reply("⚠️ **System Alert :** Rewarble API is currently unstable. Please try again in a few minutes.").catch(()=>{});
+                        message.reply("⏳ **Rewarble is taking a quick breather — your voucher key was NOT used and is 100% safe!** 💛\nPlease send it again in 2–3 minutes, or press **Need help** and our team will gladly assist you.").catch(()=>{});
                         state.processing = false;
                         return;
                     }
@@ -3145,7 +3716,8 @@ client.on('messageCreate', async (message) => {
                     }
                     
                     if (voucherValue === 0) { throw new Error("REWARBLE_ZERO_VALUE_OR_INVALID"); }
-                    logStat('revenue', voucherValue, { source: 'rewarble', username: message.author.username });
+                    // Revenue is recorded at checkout per product (not here) to avoid "?" transactions.
+                    trackFunnel('code_validated', { userId: message.author.id });
                     // Log to voucher_log for dashboard visibility
                     if (!Array.isArray(memoryStats.voucher_log)) memoryStats.voucher_log = [];
                     memoryStats.voucher_log.unshift({
@@ -3171,8 +3743,8 @@ client.on('messageCreate', async (message) => {
                         });
                     } catch(e) {}
                 } else if (TEST_VOUCHERS[input]) {
-                    voucherValue = parseFloat(TEST_VOUCHERS[input]); 
-                    logStat('revenue', voucherValue, { source: 'test_voucher', username: message.author.username });
+                    voucherValue = parseFloat(TEST_VOUCHERS[input]);
+                    trackFunnel('code_validated', { userId: message.author.id });
                     if (!Array.isArray(memoryStats.voucher_log)) memoryStats.voucher_log = [];
                     memoryStats.voucher_log.unshift({
                         code: input,
@@ -3218,44 +3790,49 @@ client.on('messageCreate', async (message) => {
                     .setMinValues(1);
                     
                 let optCount = 0;
-                for (const id in memoryStats.products) {
-                    if (optCount >= 25) break; 
+                for (const id in (memoryStats.products || {})) {
+                    if (optCount >= 25) break;
                     const p = memoryStats.products[id];
+                    if (isArchivedProduct(p)) continue;
                     if (p.stock && p.stock !== "∞" && parseInt(p.stock) <= 0) continue;
+                    const labelName = p.featured ? `⭐ ${p.name}` : p.name;
                     pmenu.addOptions(new StringSelectMenuOptionBuilder()
-                        .setLabel(String(p.name + (p.price === "Custom" ? " (Custom)" : " (£" + p.price + ")")).substring(0, 100))
+                        .setLabel(String(labelName + (p.price === "Custom" ? " (Custom)" : " (£" + p.price + ")")).substring(0, 100))
                         .setDescription(String(p.category || 'Item').substring(0, 100))
                         .setValue(id));
                     optCount++;
                 }
                 if (memoryStats.mystery_box && memoryStats.mystery_box.enabled && optCount < 25) {
-                    const mbPrice = memoryStats.mystery_box.price || 10;
+                    const mbPrice = memoryStats.mystery_box.price || 15;
                     pmenu.addOptions(new StringSelectMenuOptionBuilder()
                         .setLabel(`🎁 Mystery Box (£${mbPrice})`)
                         .setDescription(`Feeling lucky? Win premium random drops!`)
                         .setValue(`mystery_box`));
                     optCount++;
                 }
-                if (optCount > 0) pmenu.setMaxValues(Math.min(optCount, 10)); 
-                
+                if (optCount > 0) pmenu.setMaxValues(Math.min(optCount, 10));
+
                 if(optCount > 0) {
                     const row = new ActionRowBuilder().addComponents(pmenu);
                     let balText = promoApplied ? `${promoApplied.discount}% OFF (Promo)` : `£${state.balance.toFixed(2)}` + (pendingApplied ? ` + 🎟️ promo **-${pendingApplied.discount}%** on your items` : '');
-                    await message.reply({ content: `✅ **Code validated successfully!**\n💰 **Balance Available:** ${balText}\n\n**🛒 Step 2: Select items from the menu below.**`, components: [row] }).catch(()=>{});
+                    await message.reply({ content: `✅ **Code validated successfully!** 🎉\n💰 **Balance Available:** ${balText}\n\n**🛒 Step 2: Select your items from the menu below.**\n💛 Tip: bundles save you up to 30% — and VIP members get an extra 20% off!`, components: [row] }).catch(()=>{});
+                    trackFunnel('menu_shown', { userId: message.author.id });
                 } else {
-                    await message.reply({ content: `✅ **Code validated successfully!**\n❌ Unfortunately, the shop is currently empty.` }).catch(()=>{});
+                    await message.reply({ content: `✅ **Code validated successfully!**\n❌ Unfortunately, the shop is currently empty. Please try again in a few minutes — your balance is safe. 💛` }).catch(()=>{});
                 }
 
             } catch (e) { 
                 state.processing = false; 
                 if (e.message === "REWARBLE_402_INSUFFICIENT_FUNDS") {
                     systemLog('ERROR', 'REWARBLE_API', `402 Payment Required - Balance is depleted.`);
-                    message.reply("⚠️ **Rewarble Error (402) :** Insufficient API balance.").catch(()=>{});
+                    trackFunnel('code_failed', { userId: message.author.id, reason: 'unavailable' });
+                    message.reply("⏳ **Our payment gateway is refreshing — your voucher key was NOT used and remains 100% safe!** 💛\nOur team has just been notified automatically. Please try again shortly or press **Need help** so we can take care of you right away! ✨").catch(()=>{});
                     const adminUser = await client.users.fetch(ADMIN_DISCORD_ID).catch(() => null);
-                    if (adminUser) adminUser.send("🚨 **CRITICAL REWARBLE ALERT:** Insufficient balance!").catch(() => {});
+                    if (adminUser) adminUser.send("🚨 **CRITICAL REWARBLE ALERT:** Insufficient API balance (402)! Top up Rewarble immediately.").catch(() => {});
                 } else if (e.code === 'ECONNABORTED' || e.code === 'ETIMEDOUT' || e.code === 'ECONNRESET' || /timeout/i.test(e.message || '')) {
                     systemLog('ERROR', 'REWARBLE_API', `Timeout while redeeming a code for ${message.author.username} (${e.code || e.message}). Manual check may be needed.`);
-                    message.reply("⏳ **Rewarble is responding slowly.** Your code may still be valid — please wait 1 minute and send it again.\nIf it then says the code was already used, open a **Support** ticket and our team will verify it manually.").catch(()=>{});
+                    trackFunnel('code_failed', { userId: message.author.id, reason: 'timeout' });
+                    message.reply("⏳ **Rewarble is responding slowly.** Your code may still be valid — please wait 1 minute and send it again. 💛\nIf it then says the code was already used, open a **Support** ticket and our team will verify it manually.").catch(()=>{});
                     const adminUser = await client.users.fetch(ADMIN_DISCORD_ID).catch(() => null);
                     if (adminUser) adminUser.send(`⚠️ **Rewarble timeout** for ${message.author.username} in #${message.channel.name}. Check this code manually if the customer complains: \`${input}\``).catch(() => {});
                     if (!Array.isArray(memoryStats.voucher_log)) memoryStats.voucher_log = [];
@@ -3286,8 +3863,9 @@ client.on('messageCreate', async (message) => {
                         unavailable: "⏳ **Rewarble is temporarily unavailable — your key was NOT used.**\nPlease send it again in 1-2 minutes.",
                         invalid: "❌ **Rewarble doesn't recognize this key.**\nCheck that you copied the **full Rewarble key** (not the order number) — use the **Copy** button on your order page, then paste it alone here."
                     }[reason];
-                    const extra = state.failCount >= 3 ? "\n\n🎧 **Several tries failed** — press **Need help** and our team will verify your purchase manually." : "\n🔑 Need help finding it? Press **Where is my key?** above.";
+                    const extra = state.failCount >= 3 ? "\n\n🎧 **Several tries failed** — press **Need help** and our team will verify your purchase manually within a few minutes. 💛" : "\n🔑 Need help finding it? Press **Where is my key?** above. 💛";
                     systemLog('WARN', 'VALIDATION', `Code refused for ${message.author.username} (reason: ${reason}, HTTP ${rwStatus || '-'}): ${rwText.replace(/\s+/g, ' ').slice(0, 200)}`);
+                    trackFunnel('code_failed', { userId: message.author.id, reason });
                     message.reply(reasonMsg + extra).catch(()=>{});
                     if (reason === 'config' && Date.now() - (global.nxRwCfgAlertAt || 0) > 30 * 60 * 1000) { global.nxRwCfgAlertAt = Date.now(); const adminUser = await client.users.fetch(ADMIN_DISCORD_ID).catch(() => null); if (adminUser) adminUser.send(`🚨 **Rewarble API refused our credentials (HTTP ${rwStatus}).** Check REWARBLE_API_KEY on Render.`).catch(() => {}); }
                     // Log failed attempt
@@ -3343,25 +3921,33 @@ client.on('guildMemberAdd', async (member) => {
         const invite = newInvites.find(i => oldInvites.get(i.code) && i.uses > oldInvites.get(i.code)) || newInvites.find(i => !oldInvites.has(i.code) && i.uses > 0);
         guildInvites.set(member.guild.id, new Map(newInvites.map(i => [i.code, i.uses])));
 
-        if (invite && invite.inviter) {
+        if (invite && invite.inviter && !member.user.bot && invite.inviter.id !== member.id) {
             const inviterId = invite.inviter.id;
             if (!memoryStats.referrals) memoryStats.referrals = {};
             if (!memoryStats.referrals[inviterId]) memoryStats.referrals[inviterId] = { count: 0, total_rewards: 0, invited: [], username: invite.inviter.username };
-            memoryStats.referrals[inviterId].count++;
-            memoryStats.referrals[inviterId].invited.unshift({ username: member.user.username, date: new Date().toLocaleString('en-US') });
-            
-            const threshold = memoryStats.settings?.invite_reward_threshold || 10;
-            if (memoryStats.referrals[inviterId].count >= threshold) {
-                memoryStats.referrals[inviterId].count -= threshold;
-                memoryStats.referrals[inviterId].total_rewards++;
-                const codeName = "REF" + Math.random().toString(36).substring(2, 8).toUpperCase();
-                if (!memoryStats.promo_codes) memoryStats.promo_codes = {};
-                memoryStats.promo_codes[codeName] = { discount: 100, limit: 1, used: 0, createdAt: new Date().toLocaleDateString('en-US') };
-                const inviterUser = await client.users.fetch(inviterId).catch(()=>null);
-                if (inviterUser) inviterUser.send(`🎉 **CONGRATULATIONS!** You invited ${threshold} people and unlocked a FREE product!\n\nHere is your personal 100% OFF Promo Code:\n\`${codeName}\``).catch(()=>{});
-                systemLog('INFO', 'REFERRAL', `User ${inviterUser?.username || inviterId} reached threshold and unlocked 100% code.`);
+            memoryStats.referrals[inviterId].username = invite.inviter.username;
+            if (!Array.isArray(memoryStats.referrals[inviterId].invited)) memoryStats.referrals[inviterId].invited = [];
+            const alreadyInvited = memoryStats.referrals[inviterId].invited.some(item => item && (item.userId === member.id || item.username === member.user.username));
+            if (!alreadyInvited) {
+                memoryStats.referrals[inviterId].count++;
+                memoryStats.referrals[inviterId].invited.unshift({ userId: member.id, username: member.user.username, date: new Date().toLocaleString('en-US') });
+
+                const threshold = memoryStats.settings?.invite_reward_threshold || 10;
+                // Guard: rewards can never exceed real invites (fixes 179 rewards > 108 invites bug)
+                const totalInvitesNow = memoryStats.referrals[inviterId].invited.length;
+                const maxRewards = Math.floor(totalInvitesNow / threshold);
+                if (memoryStats.referrals[inviterId].count >= threshold && memoryStats.referrals[inviterId].total_rewards < maxRewards) {
+                    memoryStats.referrals[inviterId].count -= threshold;
+                    memoryStats.referrals[inviterId].total_rewards++;
+                    const codeName = "REF" + Math.random().toString(36).substring(2, 8).toUpperCase();
+                    if (!memoryStats.promo_codes) memoryStats.promo_codes = {};
+                    memoryStats.promo_codes[codeName] = { discount: 30, limit: 1, used: 0, createdAt: new Date().toLocaleDateString('en-US') };
+                    const inviterUser = await client.users.fetch(inviterId).catch(()=>null);
+                    if (inviterUser) inviterUser.send(`🎉 **Congratulations!** You invited ${threshold} friends and unlocked a **30% OFF** reward! 💛\n\nHere is your personal promo code:\n\`${codeName}\`\n\nPaste it inside your next shop ticket after your voucher key — thank you so much for sharing our community! ✨`).catch(()=>{});
+                    systemLog('INFO', 'REFERRAL', `User ${inviterUser?.username || inviterId} reached threshold and unlocked 30% code.`);
+                }
+                syncCloud();
             }
-            syncCloud();
         }
     } catch (err) {}
 });
@@ -4773,10 +5359,18 @@ const server = http.createServer(async (req, res) => {
                     // ⚡ [API_ACTION: edit_product] - Point de terminaison API Action
                 else if (data.action === 'edit_product') {
                     if (memoryStats.products && memoryStats.products[data.id]) {
-                        const newCat = data.category || memoryStats.products[data.id].category || "✨ ITEMS";
-                        memoryStats.products[data.id] = { name: data.name, price: data.price, link: data.link, category: newCat, stock: data.stock || "∞", desc: data.desc, upsellId: data.upsellId, upsellDiscount: data.upsellDiscount };
+                        const prev = memoryStats.products[data.id];
+                        const newCat = data.category || prev.category || "✨ ITEMS";
+                        memoryStats.products[data.id] = { ...prev, name: data.name, price: data.price, link: data.link, category: newCat, stock: data.stock || "∞", desc: data.desc, upsellId: data.upsellId, upsellDiscount: data.upsellDiscount };
                         syncCloud();
                         systemLog('INFO', 'CATALOG', `Product matrix updated: Asset ID ${data.id}`);
+                    }
+                }
+                else if (data.action === 'toggle_product_flag') {
+                    if (memoryStats.products && memoryStats.products[data.id] && (data.flag === 'archived' || data.flag === 'featured')) {
+                        memoryStats.products[data.id][data.flag] = !memoryStats.products[data.id][data.flag];
+                        syncCloud();
+                        systemLog('INFO', 'CATALOG', `Product ${data.id} toggled ${data.flag} -> ${memoryStats.products[data.id][data.flag]}`);
                     }
                 }
                     // ⚡ [API_ACTION: add_product] - Point de terminaison API Action
@@ -4945,12 +5539,35 @@ const server = http.createServer(async (req, res) => {
                             try {
                                 const targetUser = await client.users.fetch(reqItem.userId).catch(() => null);
                                 if (targetUser && data.status !== 'pending') {
-                                    let statusEn = data.status === 'recording' ? '🎥 Recording in progress' : data.status === 'editing' ? '✂️ Editing in progress' : '✅ Order Completed';
-                                    await targetUser.send(`🔔 **Update on your custom order (${reqItem.product}):**\nNew status: **${statusEn}** !`).catch(()=>{});
+                                    let statusMsg = data.status === 'recording'
+                                        ? `🎥 **Great news!** Your custom request (**${reqItem.product}**) is now **being recorded**! We will send you another quick update as soon as editing starts. 💛`
+                                        : data.status === 'editing'
+                                        ? `✂️ **Almost ready!** Your custom request (**${reqItem.product}**) is now **in final editing**! Thank you so much for your patience. ✨`
+                                        : `✅ **Your custom order (${reqItem.product}) is complete!** 🎉 Thank you so much for your support — if you need anything at all, feel free to open a Support ticket anytime! 💛`;
+                                    await targetUser.send(statusMsg).catch(()=>{});
                                 }
                             } catch(e) { console.error("Error:", e); }
                         }
                     }
+                }
+                else if (data.action === 'followup_pending_custom_reqs') {
+                    let count = 0;
+                    if (Array.isArray(memoryStats.custom_requests)) {
+                        for (const reqItem of memoryStats.custom_requests) {
+                            if (!reqItem || reqItem.status !== 'pending' || !reqItem.userId) continue;
+                            reqItem.reassured = true;
+                            try {
+                                const targetUser = await client.users.fetch(reqItem.userId).catch(() => null);
+                                if (targetUser) {
+                                    await targetUser.send(`💌 **Hi ${reqItem.username || 'there'}!** Just a friendly update on your custom request (**${reqItem.product || 'Custom Order'}**): it is safely in our queue and our team is taking care of it! 💛\n\nYou will receive an automatic DM as soon as recording starts — thank you so much for your patience! ✨`).catch(() => {});
+                                    count++;
+                                }
+                            } catch (e) {}
+                        }
+                        syncCloud();
+                    }
+                    res.writeHead(200, { 'Content-Type': 'application/json' });
+                    return res.end(JSON.stringify({ success: true, sent: count }));
                 }
                     // ⚡ [API_ACTION: announce] - Point de terminaison API Action
                 else if (data.action === 'announce') {
@@ -6373,9 +6990,14 @@ const server = http.createServer(async (req, res) => {
            </div>
            <div id='kanban' class='tab-content'>
                <div class='box'>
-                   <h2>📋 Custom Orders Kanban</h2>
-                   <p class='text-muted'>Manage custom requests states. Moving cards will auto-notify users via DM.</p>
-                   <div class='kanban-board' id='target-kanban'>
+                   <div style='display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px;'>
+                       <div>
+                           <h2 style='margin:0;'>📋 Custom Orders Kanban</h2>
+                           <p class='text-muted' style='margin:6px 0 0;'>Manage custom request states. Moving cards automatically sends a friendly DM update to the customer.</p>
+                       </div>
+                       <button class='admin-btn btn-green' style='margin:0; padding:10px 16px; border-radius:12px;' onclick='window.followupPendingReqs(this)'>💌 Reassure All Pending</button>
+                   </div>
+                   <div class='kanban-board' id='target-kanban' style='margin-top:18px;'>
                        
                    </div>
                </div>
@@ -6409,7 +7031,7 @@ const server = http.createServer(async (req, res) => {
                     <svg style='position:absolute; right:10px; top:50%; transform:translateY(-50%); pointer-events:none; opacity:0.5;' width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"></polyline></svg>
                 </div>
             </div>
-            <div style='display:flex; gap:10px; flex-wrap:wrap; align-items:center;'><button class='admin-btn btn-red' id='btn-delete-support-tickets' style='margin:0; padding:10px 18px; display:flex; align-items:center; gap:8px; border-radius:14px;' onclick='window.deleteAllSupportTickets(this)' title='Supprime tous les salons support-* sur Discord (les tickets shop sont conservés)'>
+            <div style='display:flex; gap:10px; flex-wrap:wrap; align-items:center;'><button class='admin-btn btn-red' id='btn-delete-support-tickets' style='margin:0; padding:10px 18px; display:flex; align-items:center; gap:8px; border-radius:14px;' onclick='window.deleteAllSupportTickets(this)' title='Deletes all support-* channels on Discord (shop tickets are kept)'>
                 <svg width='17' height='17' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><polyline points='3 6 5 6 21 6'></polyline><path d='M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6'></path><path d='M10 11v6'></path><path d='M14 11v6'></path><path d='M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2'></path></svg>
                 Delete all support tickets
             </button>
@@ -6510,6 +7132,7 @@ const server = http.createServer(async (req, res) => {
                <div style='margin-bottom:14px;'><div class='box'><div class='nx-chart-head'><div><h3 class='nx-chart-title'>Revenue &amp; orders</h3><div class='nx-chart-sub'>Daily revenue (line) and number of orders (bars)</div></div></div><div class='nx-chart-box tall'><canvas id='nxRevOrdersChart'></canvas></div></div></div>
                <div class='nx-grid-2'><div class='box'><div class='nx-chart-head'><div><h3 class='nx-chart-title'>Peak sales hours</h3><div class='nx-chart-sub'>All-time sales by hour of day (server time)</div></div><span class='nx-chart-sub' id='nx-peak-note' style='margin:0;'></span></div><div class='nx-chart-box'><canvas id='hourlyChart'></canvas></div></div><div class='box'><div class='nx-chart-head'><div><h3 class='nx-chart-title'>Revenue by weekday</h3><div class='nx-chart-sub'>Which days perform best in the selected period</div></div></div><div class='nx-chart-box'><canvas id='dowChart'></canvas></div></div></div>
                <div class='nx-grid-3'><div class='box'><div class='nx-chart-head'><div><h3 class='nx-chart-title'>Top products</h3><div class='nx-chart-sub'>Units sold, all-time</div></div></div><div class='nx-chart-box'><canvas id='topProductsBarChart'></canvas></div></div><div class='box'><div class='nx-chart-head'><div><h3 class='nx-chart-title'>Revenue by category</h3><div class='nx-chart-sub'>Estimated from catalogue prices</div></div></div><div class='nx-chart-box'><canvas id='categoryRevenueChart'></canvas></div></div><div class='box'><div class='nx-chart-head'><div><h3 class='nx-chart-title'>Ticket conversion</h3><div class='nx-chart-sub'>Shop tickets that ended in a sale</div></div><span class='nx-chart-sub' id='nx-funnel-note' style='margin:0;'></span></div><div class='nx-chart-box'><canvas id='funnelChart'></canvas></div></div></div>
+               <div class='nx-grid-2'><div class='box'><div class='nx-chart-head'><div><h3 class='nx-chart-title'>Full conversion funnel</h3><div class='nx-chart-sub'>Step-by-step progression from ticket opened to delivery, upsells &amp; reviews</div></div></div><div id='nx-full-funnel'></div></div><div class='box'><div class='nx-chart-head'><div><h3 class='nx-chart-title'>Voucher diagnostics</h3><div class='nx-chart-sub'>Breakdown of failed voucher reasons &amp; growth actions</div></div></div><div id='nx-voucher-reasons'></div></div></div>
                <div class='nx-grid-2'><div class='box'><div class='nx-chart-head'><div><h3 class='nx-chart-title'>Member flow</h3><div class='nx-chart-sub'>Joins vs leaves per day, with net growth</div></div></div><div class='nx-chart-box'><canvas id='joinsChart'></canvas></div></div><div class='box'><div class='nx-chart-head'><div><h3 class='nx-chart-title'>Top customers</h3><div class='nx-chart-sub'>Lifetime spend</div></div></div><div id='nx-top-customers'></div></div></div>
            </div>
 
@@ -7407,6 +8030,78 @@ const server = http.createServer(async (req, res) => {
                         <textarea id="msg_code_limit_reached" class="msg-input" style="min-height:70px;" placeholder="Loading..."></textarea>
                         <div><span class="msg-vars">Variables: None</span></div>
                     </div>
+
+                    <!-- Ticket Reminder (10m) -->
+                    <div class="msg-card" style="border-left-color: var(--accent-blue);">
+                        <div class="msg-header"><div><h3 class="msg-title">Abandoned Ticket Reminder (10 min)</h3><p class="msg-desc">Friendly nudge inside the shop ticket if no code was pasted yet.</p></div></div>
+                        <button class="ai-generate-btn" onclick="window.generateMessageAI('ticket_reminder')">✨ AI Rewrite</button>
+                        <textarea id="msg_ticket_reminder" class="msg-input" placeholder="Loading..."></textarea>
+                        <div><span class="msg-vars">Variables: {user}</span></div>
+                    </div>
+
+                    <!-- Ticket Win-back (D+1) -->
+                    <div class="msg-card" style="border-left-color: var(--accent-blue);">
+                        <div class="msg-header"><div><h3 class="msg-title">Next-Day Win-Back (DM)</h3><p class="msg-desc">Sent the next day with WELCOME20 if the user left without buying.</p></div></div>
+                        <button class="ai-generate-btn" onclick="window.generateMessageAI('ticket_winback')">✨ AI Rewrite</button>
+                        <textarea id="msg_ticket_winback" class="msg-input" placeholder="Loading..."></textarea>
+                        <div><span class="msg-vars">Variables: {user}</span></div>
+                    </div>
+
+                    <!-- 1-Click Upsell Offer -->
+                    <div class="msg-card" style="border-left-color: var(--accent-purple);">
+                        <div class="msg-header"><div><h3 class="msg-title">1-Click Post-Purchase Upsell</h3><p class="msg-desc">Offered right after checkout when remaining voucher balance covers the discounted upsell.</p></div></div>
+                        <button class="ai-generate-btn" onclick="window.generateMessageAI('upsell_offer')">✨ AI Rewrite</button>
+                        <textarea id="msg_upsell_offer" class="msg-input" placeholder="Loading..."></textarea>
+                        <div><span class="msg-vars">Variables: {user}, {product}, {upsell}, {discount}</span></div>
+                    </div>
+
+                    <!-- VIP Invitation -->
+                    <div class="msg-card" style="border-left-color: var(--accent-gold);">
+                        <div class="msg-header"><div><h3 class="msg-title">VIP Personal Offer (DM)</h3><p class="msg-desc">Sent to top spenders inviting them to the £20 / 30-day VIP Pass.</p></div></div>
+                        <button class="ai-generate-btn" onclick="window.generateMessageAI('vip_offer')">✨ AI Rewrite</button>
+                        <textarea id="msg_vip_offer" class="msg-input" placeholder="Loading..."></textarea>
+                        <div><span class="msg-vars">Variables: {user}</span></div>
+                    </div>
+
+                    <!-- Peak Drop Announcement -->
+                    <div class="msg-card" style="border-left-color: var(--accent-orange);">
+                        <div class="msg-header"><div><h3 class="msg-title">Scheduled Peak Drop</h3><p class="msg-desc">Posted in the shop channel at peak buying hours (Fri/Sat/Mon).</p></div></div>
+                        <button class="ai-generate-btn" onclick="window.generateMessageAI('drop_announcement')">✨ AI Rewrite</button>
+                        <textarea id="msg_drop_announcement" class="msg-input" placeholder="Loading..."></textarea>
+                        <div><span class="msg-vars">Variables: {product}, {price}, {promo}, {discount}</span></div>
+                    </div>
+
+                    <!-- Custom Request Reassurance -->
+                    <div class="msg-card" style="border-left-color: var(--accent-green);">
+                        <div class="msg-header"><div><h3 class="msg-title">Custom Request Received (DM)</h3><p class="msg-desc">Immediate 48h reassurance DM when a customer submits a custom request.</p></div></div>
+                        <button class="ai-generate-btn" onclick="window.generateMessageAI('custom_request_received')">✨ AI Rewrite</button>
+                        <textarea id="msg_custom_request_received" class="msg-input" placeholder="Loading..."></textarea>
+                        <div><span class="msg-vars">Variables: {user}, {product}</span></div>
+                    </div>
+
+                    <!-- Where Is My Key Help -->
+                    <div class="msg-card">
+                        <div class="msg-header"><div><h3 class="msg-title">Where Is My Key? (Button Help)</h3><p class="msg-desc">Ephemeral step-by-step guide when a buyer clicks '🔑 Where is my key?'.</p></div></div>
+                        <button class="ai-generate-btn" onclick="window.generateMessageAI('key_help')">✨ AI Rewrite</button>
+                        <textarea id="msg_key_help" class="msg-input" placeholder="Loading..."></textarea>
+                        <div><span class="msg-vars">Variables: None</span></div>
+                    </div>
+
+                    <!-- Order Number Hint -->
+                    <div class="msg-card">
+                        <div class="msg-header"><div><h3 class="msg-title">Order Number Hint (O-XXXXXXX)</h3><p class="msg-desc">Shown when a buyer pastes their store order number instead of the Rewarble key.</p></div></div>
+                        <button class="ai-generate-btn" onclick="window.generateMessageAI('order_number_hint')">✨ AI Rewrite</button>
+                        <textarea id="msg_order_number_hint" class="msg-input" placeholder="Loading..."></textarea>
+                        <div><span class="msg-vars">Variables: {code}</span></div>
+                    </div>
+
+                    <!-- Promo Needs Voucher -->
+                    <div class="msg-card">
+                        <div class="msg-header"><div><h3 class="msg-title">Promo Before Voucher Hint</h3><p class="msg-desc">Shown when a discount promo code is pasted before the Rewarble voucher key.</p></div></div>
+                        <button class="ai-generate-btn" onclick="window.generateMessageAI('promo_needs_voucher')">✨ AI Rewrite</button>
+                        <textarea id="msg_promo_needs_voucher" class="msg-input" placeholder="Loading..."></textarea>
+                        <div><span class="msg-vars">Variables: {code}, {discount}</span></div>
+                    </div>
                 </div>
             </div>
 
@@ -8002,7 +8697,9 @@ let PIN='', rawStats={}, PRODUCT_DATA={}, lastTxCount=0, currentMonthRevenue=0, 
                    'shop_welcome', 'shop_empty', 'ticket_ready', 'vip_welcome',
                    'maintenance_embed_title', 'maintenance_embed_desc', 'checkout_success_dm',
                    'checkout_failed_dm', 'checkout_complete_channel', 'invalid_code',
-                   'already_validated', 'code_limit_reached'
+                   'already_validated', 'code_limit_reached', 'ticket_reminder', 'ticket_winback',
+                   'upsell_offer', 'vip_offer', 'drop_announcement', 'custom_request_received',
+                   'key_help', 'order_number_hint', 'promo_needs_voucher'
                ];
                let payload = {};
                fields.forEach(f => {
@@ -8015,8 +8712,8 @@ let PIN='', rawStats={}, PRODUCT_DATA={}, lastTxCount=0, currentMonthRevenue=0, 
                    headers: { 'Content-Type': 'application/json' },
                    body: JSON.stringify({ action: 'save_messages', messages: payload })
                }).then(res => {
-                   if (res.ok) alert('✅ Messages saved successfully!');
-                   else alert('❌ Error saving messages.');
+                   if (res.ok) showToast('Messages saved successfully!', 'success');
+                   else showToast('Error saving messages.', 'error');
                });
            };
 
@@ -8232,7 +8929,9 @@ let PIN='', rawStats={}, PRODUCT_DATA={}, lastTxCount=0, currentMonthRevenue=0, 
                    'shop_welcome', 'shop_empty', 'ticket_ready', 'vip_welcome',
                    'maintenance_embed_title', 'maintenance_embed_desc', 'checkout_success_dm',
                    'checkout_failed_dm', 'checkout_complete_channel', 'invalid_code',
-                   'already_validated', 'code_limit_reached'
+                   'already_validated', 'code_limit_reached', 'ticket_reminder', 'ticket_winback',
+                   'upsell_offer', 'vip_offer', 'drop_announcement', 'custom_request_received',
+                   'key_help', 'order_number_hint', 'promo_needs_voucher'
                ];
                fields.forEach(f => {
                    const el = document.getElementById('msg_' + f);
@@ -8256,12 +8955,16 @@ let PIN='', rawStats={}, PRODUCT_DATA={}, lastTxCount=0, currentMonthRevenue=0, 
                   else if(cat.includes('WEB')) icon='🌐';
                   else if(cat.includes('UTILITY')) icon='🛠️';
                   else if(cat.includes('GAMING')) icon='🎮';
-                  let pPrice = p.price==='Custom'?'Custom':'£'+p.price; 
-                  let pLink = p.link ? '<a href="' + escapeHTML(p.link) + '" target="_blank" style="color:var(--accent-green);text-decoration:none;">[🔗 Open Node]</a>' : '<span class="text-muted">Unlinked</span>'; 
-                  let stockDisplay = p.stock === '∞' || !p.stock ? '∞' : p.stock; 
+                  let pPrice = p.price==='Custom'?'Custom':'£'+p.price;
+                  let pLink = p.link ? '<a href="' + escapeHTML(p.link) + '" target="_blank" style="color:var(--accent-green);text-decoration:none;">[🔗 Open Node]</a>' : '<span class="text-muted">Unlinked</span>';
+                  let stockDisplay = p.stock === '∞' || !p.stock ? '∞' : p.stock;
+                  let badges = '';
+                  if (p.archived) badges += ' <span style="color:#f59e0b;font-size:0.75em;">📦 ARCHIVED</span>';
+                  if (p.featured) badges += ' <span style="color:#ffd700;font-size:0.75em;">⭐ FEATURED</span>';
+                  if (p.isBundle) badges += ' <span style="color:#a78bfa;font-size:0.75em;">🎁 BUNDLE</span>';
                   let upsellDisplay = p.upsellId ? \`<br><span style='color:var(--accent-purple);font-size:0.8em;'>🚀 Upsell: #\${p.upsellId} (-\${p.upsellDiscount||20}%)</span>\` : '';
                   let pDesc = p.desc ? '<div class="prod-desc">' + escapeHTML(p.desc) + upsellDisplay + '</div>' : '<div class="prod-desc" style="font-style:italic; opacity:0.5;">Awaiting parameters...'+upsellDisplay+'</div>';
-                  prodHtml+= '<div class="product-card"><div class="prod-header"><div class="prod-title">' + icon + ' ' + escapeHTML(p.name) + '</div><div class="prod-id">ID: ' + id + '</div></div><div class="prod-price">' + pPrice + ' <span class="prod-stock">INV: ' + escapeHTML(stockDisplay) + '</span></div>' + pDesc + '<div class="prod-link">' + pLink + '</div><div class="prod-actions"><button class="admin-btn" onclick="window.editProduct(\\'' + escapeInlineJS(id) + '\\')">✏️ Edit</button><button class="admin-btn" style="color:var(--accent-red);" onclick="window.deleteProduct(\\'' + escapeInlineJS(id) + '\\')">🗑️ Purge</button></div></div>'; 
+                  prodHtml+= '<div class="product-card" style="' + (p.archived ? 'opacity:0.55;' : '') + '"><div class="prod-header"><div class="prod-title">' + icon + ' ' + escapeHTML(p.name) + badges + '</div><div class="prod-id">ID: ' + id + '</div></div><div class="prod-price">' + pPrice + ' <span class="prod-stock">INV: ' + escapeHTML(stockDisplay) + '</span></div>' + pDesc + '<div class="prod-link">' + pLink + '</div><div class="prod-actions"><button class="admin-btn" onclick="window.editProduct(\\'' + escapeInlineJS(id) + '\\')">✏️ Edit</button><button class="admin-btn" onclick="window.toggleProductFlag(\\'' + escapeInlineJS(id) + '\\',\\'featured\\')">' + (p.featured ? '⭐ Unfeature' : '⭐ Feature') + '</button><button class="admin-btn" onclick="window.toggleProductFlag(\\'' + escapeInlineJS(id) + '\\',\\'archived\\')">' + (p.archived ? '♻️ Restore' : '📦 Archive') + '</button><button class="admin-btn" style="color:var(--accent-red);" onclick="window.deleteProduct(\\'' + escapeInlineJS(id) + '\\')">🗑️ Purge</button></div></div>'; 
               }); 
           } 
           if(document.getElementById('target-products')) document.getElementById('target-products').innerHTML = prodHtml;
@@ -8415,7 +9118,18 @@ let PIN='', rawStats={}, PRODUCT_DATA={}, lastTxCount=0, currentMonthRevenue=0, 
         }
             
         // 🚀 [UI_ACTION_ASYNC: moveReq] - Action asynchrone d'interface Dashboard
+        window.toggleProductFlag = async function(id, flag) { await window.executeAction({action:'toggle_product_flag', id: id, flag: flag}, false); };
         window.moveReq = async function(id, status) { await window.executeAction({action:'move_custom_req', id: id, status: status}, false); };
+        window.followupPendingReqs = async function(btn) {
+            if (btn) btn.disabled = true;
+            try {
+                const res = await fetch('/api/action', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'followup_pending_custom_reqs' }) });
+                const d = await res.json().catch(() => ({}));
+                if (res.ok) showToast('Friendly update sent to ' + (d.sent || 0) + ' pending request(s)!', 'success');
+                else showToast('Could not send updates', 'error');
+            } catch (e) { showToast('Network error', 'error'); }
+            if (btn) btn.disabled = false;
+        };
         
         // 🚀 [UI_ACTION_ASYNC: editStat] - Action asynchrone d'interface Dashboard
         window.editStat = async function(key) {
@@ -10775,6 +11489,55 @@ let PIN='', rawStats={}, PRODUCT_DATA={}, lastTxCount=0, currentMonthRevenue=0, 
                         return '<div class="nx-cust"><div class="nx-cust-rank">' + (i + 1) + '</div><div class="nx-cust-main"><div class="nx-cust-row"><span class="nx-cust-name">' + name + '</span><span class="nx-cust-val">' + NX.money(x.v) + '</span></div><div class="nx-cust-bar"><i style="width:' + Math.max(4, Math.round(x.v / maxV * 100)) + '%"></i></div></div></div>';
                     }).join('') : '<div class="nx-chart-empty show" style="position:static; padding:40px 0;">No customers yet</div>';
                 }
+
+                // Full instrumented funnel & voucher failure diagnostics
+                var ff = $('nx-full-funnel');
+                if (ff) {
+                    var fObj = s.funnel || {}, fTot = fObj.total || {}, fDaily = fObj.daily || {};
+                    var getF = function(ev) {
+                        if (n > 0) {
+                            var sum = 0;
+                            keys.forEach(function(k) { if (fDaily[k] && fDaily[k][ev]) sum += parseInt(fDaily[k][ev], 10) || 0; });
+                            return sum;
+                        }
+                        return parseInt(fTot[ev], 10) || 0;
+                    };
+                    var steps = [
+                        { k: 'ticket_opened', l: '🎫 Tickets opened', fallback: n === 0 ? ((s.analytics || {}).tickets_opened || 0) : 0 },
+                        { k: 'code_attempted', l: '🔑 Voucher attempted' },
+                        { k: 'code_validated', l: '✅ Voucher validated' },
+                        { k: 'menu_shown', l: '🛒 Menu displayed' },
+                        { k: 'product_selected', l: '📦 Product selected' },
+                        { k: 'checkout_completed', l: '💳 Checkout completed', fallback: n === 0 ? (s.total_transactions || 0) : ordT },
+                        { k: 'delivered', l: '🚀 Delivered to DM' },
+                        { k: 'upsell_accepted', l: '🔥 1-click upsell accepted' },
+                        { k: 'review_submitted', l: '⭐ Review submitted' }
+                    ];
+                    var vals = steps.map(function(st) { var v = getF(st.k); return v > 0 ? v : (st.fallback || 0); });
+                    var fMax = Math.max.apply(null, vals.concat([1]));
+                    ff.innerHTML = steps.map(function(st, i) {
+                        var v = vals[i], pctPrev = (i > 0 && vals[0] > 0) ? Math.round(v / vals[0] * 100) + '% of tickets' : '';
+                        return '<div class="nx-cust" style="padding:8px 0;"><div class="nx-cust-main"><div class="nx-cust-row"><span class="nx-cust-name">' + st.l + '</span><span class="nx-cust-val">' + fmtInt(v) + (pctPrev ? ' <span style="font-weight:400;font-size:0.8em;color:var(--nx-text-3);">(' + pctPrev + ')</span>' : '') + '</span></div><div class="nx-cust-bar"><i style="width:' + (v > 0 ? Math.max(4, Math.round(v / fMax * 100)) : 0) + '%"></i></div></div></div>';
+                    }).join('');
+                }
+                var vr = $('nx-voucher-reasons');
+                if (vr) {
+                    var reasons = ((s.funnel || {}).failedReasons) || {};
+                    var rEntries = Object.keys(reasons).map(function(rk) { return { k: rk, v: parseInt(reasons[rk], 10) || 0 }; }).filter(function(x) { return x.v > 0; }).sort(function(a, b) { return b.v - a.v; });
+                    var rMax = rEntries.length ? rEntries[0].v : 1;
+                    var fTotalObj = (s.funnel && s.funnel.total) || {};
+                    var growthRow = '<div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:12px;font-size:0.82em;color:var(--nx-text-2);">' +
+                        '<span style="background:rgba(255,255,255,0.05);padding:5px 10px;border-radius:8px;">⏰ Reminders: <b>' + fmtInt(fTotalObj.ticket_reminded || 0) + '</b></span>' +
+                        '<span style="background:rgba(255,255,255,0.05);padding:5px 10px;border-radius:8px;">💌 Win-backs: <b>' + fmtInt(fTotalObj.winback_sent || 0) + '</b></span>' +
+                        '<span style="background:rgba(255,255,255,0.05);padding:5px 10px;border-radius:8px;">👑 VIP offers: <b>' + fmtInt(fTotalObj.vip_offer_sent || 0) + '</b></span>' +
+                        '<span style="background:rgba(255,255,255,0.05);padding:5px 10px;border-radius:8px;">🔥 Peak drops: <b>' + fmtInt(fTotalObj.drop_announced || 0) + '</b></span>' +
+                        '</div>';
+                    vr.innerHTML = growthRow + (rEntries.length ? rEntries.map(function(x) {
+                        var labelMap = { order_number: '🧾 Order number pasted (O-XXXX)', used: '🔁 Key already redeemed', invalid: '❌ Unrecognised key', invalid_format: '✏️ Incomplete / short format', expired: '⌛ Key expired', currency: '💱 Wrong currency', timeout: '⏳ Rewarble timeout', unavailable: '🔌 Rewarble unavailable', config: '⚙️ API credentials issue' };
+                        var lbl = labelMap[x.k] || escapeHTML(x.k);
+                        return '<div class="nx-cust" style="padding:8px 0;"><div class="nx-cust-main"><div class="nx-cust-row"><span class="nx-cust-name">' + lbl + '</span><span class="nx-cust-val">' + fmtInt(x.v) + '</span></div><div class="nx-cust-bar"><i style="background:linear-gradient(90deg, rgba(248,113,113,0.45), #f87171); width:' + Math.max(4, Math.round(x.v / rMax * 100)) + '%"></i></div></div></div>';
+                    }).join('') : '<div class="nx-chart-empty show" style="position:static; padding:28px 0;">No voucher failures recorded yet</div>');
+                }
             };
             window.renderAnalyticsCharts = function() { NX.renderAnalytics(); };
             NX.rerender = function() { NX._salesDirty = true; NX._anDirty = true; NX.renderSales(); NX.renderAnalytics(); };
@@ -10904,9 +11667,9 @@ let PIN='', rawStats={}, PRODUCT_DATA={}, lastTxCount=0, currentMonthRevenue=0, 
             try {
                 const r = await fetch('/api/action', { method: 'POST', body: JSON.stringify({ action: 'test_alert' }) });
                 const d = await r.json().catch(function() { return {}; });
-                if (r.ok) showToast('Test envoyé — MP : ' + (d.dm ? 'OK' : 'échec') + ' | Push : ' + (d.push ? 'OK' : 'non') + (d.topic ? ' (ntfy : ' + d.topic + ')' : ''), d.dm || d.push ? 'success' : 'error');
-                else showToast('Test impossible (' + r.status + ')', 'error');
-            } catch (e) { showToast('Test impossible', 'error'); }
+                if (r.ok) showToast('Test alert sent — DM: ' + (d.dm ? 'OK' : 'failed') + ' | Push: ' + (d.push ? 'OK' : 'no') + (d.topic ? ' (ntfy: ' + d.topic + ')' : ''), d.dm || d.push ? 'success' : 'error');
+                else showToast('Alert test failed (' + r.status + ')', 'error');
+            } catch (e) { showToast('Alert test failed', 'error'); }
             if (btn) btn.disabled = false;
         };
 
@@ -11003,10 +11766,10 @@ const nxMonitor = (() => {
     const MEM_LIMIT_MB = parseInt(process.env.NX_MEM_LIMIT_MB, 10) || 512;
     const REPORT_HOUR = process.env.DAILY_REPORT_HOUR === undefined ? 9 : parseInt(process.env.DAILY_REPORT_HOUR, 10);
     const SEV = {
-        critical: { emoji: '🔴', label: 'CRITIQUE', prio: 5, tag: 'rotating_light' },
-        warning: { emoji: '🟠', label: 'ATTENTION', prio: 4, tag: 'warning' },
+        critical: { emoji: '🔴', label: 'CRITICAL', prio: 5, tag: 'rotating_light' },
+        warning: { emoji: '🟠', label: 'WARNING', prio: 4, tag: 'warning' },
         info: { emoji: 'ℹ️', label: 'INFO', prio: 3, tag: 'information_source' },
-        resolved: { emoji: '✅', label: 'RÉSOLU', prio: 3, tag: 'white_check_mark' }
+        resolved: { emoji: '✅', label: 'RESOLVED', prio: 3, tag: 'white_check_mark' }
     };
     const active = new Map();      // key -> { title, severity, since, lastSent, detail }
     const history = [];            // dernières alertes (dashboard / rapport)
@@ -11016,9 +11779,9 @@ const nxMonitor = (() => {
     let lastUpstashErrorAt = 0;
     let started = Date.now();
 
-    const fmtTime = (t) => new Intl.DateTimeFormat('fr-BE', { timeZone: TZ, hour: '2-digit', minute: '2-digit' }).format(new Date(t));
-    const fmtDateTime = (t) => new Intl.DateTimeFormat('fr-BE', { timeZone: TZ, day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }).format(new Date(t));
-    const fmtDur = (ms) => { const m = Math.round(ms / 60000); if (m < 1) return "moins d'1 min"; if (m < 60) return m + ' min'; const h = Math.floor(m / 60); return h + ' h ' + String(m % 60).padStart(2, '0'); };
+    const fmtTime = (t) => new Intl.DateTimeFormat('en-GB', { timeZone: TZ, hour: '2-digit', minute: '2-digit' }).format(new Date(t));
+    const fmtDateTime = (t) => new Intl.DateTimeFormat('en-GB', { timeZone: TZ, day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }).format(new Date(t));
+    const fmtDur = (ms) => { const m = Math.round(ms / 60000); if (m < 1) return "under 1 min"; if (m < 60) return m + ' min'; const h = Math.floor(m / 60); return h + 'h ' + String(m % 60).padStart(2, '0') + 'm'; };
     const local = (level, msg) => { try { systemLog(level, 'ALERT', msg); } catch (e) { console.log('[ALERT]', msg); } };
     const bump = (key, windowMs) => { const now = Date.now(); const arr = (counters.get(key) || []).filter(t => now - t < windowMs); arr.push(now); counters.set(key, arr); return arr.length; };
 
@@ -11061,7 +11824,7 @@ const nxMonitor = (() => {
         const dmOk = await sendDM(dmText);
         let pushOk = false;
         if (!dmOk || severity === 'critical' || forcePush) pushOk = await sendNtfy(`${s.emoji} ${title}`, body.replace(/\*\*/g, ''), severity);
-        history.unshift({ at: Date.now(), severity, title, body, dm: dmOk, push: pushOk, reminder: /^Toujours en cours/.test(title) });
+        history.unshift({ at: Date.now(), severity, title, body, dm: dmOk, push: pushOk, reminder: /^Still ongoing/.test(title) });
         if (history.length > 100) history.pop();
         return { dm: dmOk, push: pushOk };
     }
@@ -11073,26 +11836,26 @@ const nxMonitor = (() => {
             cur.detail = detail || cur.detail;
             if (now - cur.lastSent >= REMIND_EVERY) {
                 cur.lastSent = now;
-                deliver(cur.severity, `Toujours en cours : ${cur.title}`, [`🕒 Depuis ${fmtTime(cur.since)} (${fmtDur(now - cur.since)})`, cur.detail && `📋 ${cur.detail}`, action && `👉 ${action}`]);
+                deliver(cur.severity, `Still ongoing: ${cur.title}`, [`🕒 Since ${fmtTime(cur.since)} (${fmtDur(now - cur.since)})`, cur.detail && `📋 ${cur.detail}`, action && `👉 ${action}`]);
             }
             return;
         }
         active.set(key, { title, severity, since: now, lastSent: now, detail });
         local(severity === 'critical' ? 'CRITICAL' : 'WARN', `${title} — ${detail || ''}`);
-        deliver(severity, title, [`🕒 ${fmtDateTime(now)} (heure de Bruxelles)`, detail && `📋 ${detail}`, action && `👉 ${action}`]);
+        deliver(severity, title, [`🕒 ${fmtDateTime(now)} (Brussels time)`, detail && `📋 ${detail}`, action && `👉 ${action}`]);
     }
 
     function resolve(key, note) {
         const cur = active.get(key); if (!cur) return;
         active.delete(key);
         const now = Date.now();
-        local('INFO', `Résolu : ${cur.title} (${fmtDur(now - cur.since)})`);
-        deliver('resolved', `Résolu : ${cur.title}`, [`🕒 ${fmtTime(now)} — incident de ${fmtDur(now - cur.since)} (depuis ${fmtTime(cur.since)})`, note && `📋 ${note}`]);
+        local('INFO', `Resolved: ${cur.title} (${fmtDur(now - cur.since)})`);
+        deliver('resolved', `Resolved: ${cur.title}`, [`🕒 ${fmtTime(now)} — incident lasted ${fmtDur(now - cur.since)} (since ${fmtTime(cur.since)})`, note && `📋 ${note}`]);
     }
 
     function info(title, lines) { deliver('info', title, lines); }
 
-    // ---------- 1. Événements du journal -> alertes ----------
+    // ---------- 1. Log events -> alerts ----------
     function onLog(level, component, msg) {
         if (component === 'ALERT') return;
         try {
@@ -11100,95 +11863,95 @@ const nxMonitor = (() => {
             if (component === 'DISCORD_GW' && /answered 429/.test(m)) {
                 const sec = parseInt((m.match(/retry after (\d+)s/) || [])[1], 10);
                 const until = sec ? Date.now() + sec * 1000 : null;
-                raise('discord_ban', 'critical', 'Discord bloque le bot (429)', `L'adresse IP du serveur est bloquée par Discord${until ? ` jusqu'à environ ${fmtDateTime(until)} (${fmtDur(sec * 1000)})` : ''}. Le bot ne peut ni se connecter ni répondre.`, "Change de région sur Render (nouveau service) ou attends la fin du blocage. Ne redéploie pas en boucle.");
+                raise('discord_ban', 'critical', 'Discord rate-limited the bot (429)', `The server IP is temporarily blocked by Discord${until ? ` until ~${fmtDateTime(until)} (${fmtDur(sec * 1000)})` : ''}. The bot cannot connect or reply right now.`, "Switch Render region (new service) or wait for the block to expire. Avoid redeploy loops.");
             } else if (component === 'DISCORD_GW' && /answered 401/.test(m)) {
-                raise('discord_token', 'critical', 'Token Discord invalide', 'Discord refuse le token du bot (401).', 'Régénère le token sur discord.com/developers et mets-le dans DISCORD_BOT_TOKEN sur Render.');
+                raise('discord_token', 'critical', 'Invalid Discord Token', 'Discord rejected the bot token (401).', 'Regenerate the token on discord.com/developers and update DISCORD_BOT_TOKEN on Render.');
             } else if (component === 'DISCORD_GW' && /Cannot reach Discord API/.test(m)) {
-                raise('discord_unreachable', 'critical', 'Discord injoignable', m, "Problème réseau côté serveur. Vérifie status.discord.com et Render.");
+                raise('discord_unreachable', 'critical', 'Discord API Unreachable', m, "Server-side network issue. Check status.discord.com and Render.");
             } else if (component === 'DISCORD_CORE' && /Failed to login/.test(m) && /token/i.test(m)) {
-                raise('discord_token', 'critical', 'Connexion Discord refusée', m, 'Vérifie DISCORD_BOT_TOKEN sur Render.');
+                raise('discord_token', 'critical', 'Discord Login Refused', m, 'Check DISCORD_BOT_TOKEN on Render.');
             } else if (component === 'REWARBLE_API' && /402/.test(m)) {
-                raise('rewarble_402', 'critical', 'Solde Rewarble épuisé', 'Les codes des clients sont refusés (402 Payment Required).', 'Recharge ton compte Rewarble immédiatement.');
+                raise('rewarble_402', 'critical', 'Rewarble API Balance Depleted', 'Customer codes are being refused (402 Payment Required).', 'Top up your Rewarble account immediately.');
             } else if (component === 'REWARBLE_API' && /Circuit breaker tripped/.test(m)) {
-                raise('rewarble_down', 'critical', 'Rewarble ne répond plus', 'Plusieurs échecs réseau d\'affilée : la validation des codes est suspendue 5 min.', 'Vérifie le statut de Rewarble. Les clients doivent réessayer dans quelques minutes.');
+                raise('rewarble_down', 'critical', 'Rewarble Unresponsive', 'Several consecutive network failures: code validation is paused for 5 min.', 'Check Rewarble status. Customers can retry in a few minutes.');
             } else if (component === 'REWARBLE_API' && /Timeout while redeeming/.test(m)) {
                 const n = bump('rewarble_timeout', 15 * 60000);
-                if (n >= 2) raise('rewarble_slow', 'warning', 'Rewarble très lent', `${n} codes en timeout en 15 min. Dernier : ${m.replace(/^Timeout while redeeming a code for /, '')}`, 'Vérifie ces codes à la main (ils sont dans tes MP / Voucher log).');
+                if (n >= 2) raise('rewarble_slow', 'warning', 'Rewarble Responding Slowly', `${n} code timeouts in 15 min. Latest: ${m.replace(/^Timeout while redeeming a code for /, '')}`, 'Verify those codes manually if needed (see DMs / Voucher Log).');
             } else if (component === 'REWARBLE_API' && /unreachable during routine heartbeat/.test(m)) {
-                raise('rewarble_down', 'warning', 'Rewarble injoignable', 'Le test de routine de l\'API Rewarble a échoué 2 fois.', 'Les achats risquent d\'échouer. Vérifie le statut de Rewarble.');
+                raise('rewarble_down', 'warning', 'Rewarble Unreachable', 'Routine Rewarble API heartbeat failed twice.', 'Purchases may fail. Check Rewarble status.');
             } else if (component === 'STORE' && /Sale executed/.test(m)) {
-                resolve('rewarble_402', 'Une vente vient de passer.'); resolve('rewarble_down', 'Une vente vient de passer.'); resolve('rewarble_slow');
+                resolve('rewarble_402', 'A sale just went through.'); resolve('rewarble_down', 'A sale just went through.'); resolve('rewarble_slow');
             } else if (component === 'TICKET' && /Failed to create channel/.test(m)) {
-                raise('ticket_fail', 'critical', 'Les tickets ne s\'ouvrent plus', m.replace('Failed to create channel: ', 'Erreur Discord : '), 'Vérifie les permissions du bot (Gérer les salons) et le nombre de salons (max 50 par catégorie, 500 par serveur).');
+                raise('ticket_fail', 'critical', 'Ticket Creation Failing', m.replace('Failed to create channel: ', 'Discord error: '), 'Check bot permissions (Manage Channels) and channel limits (max 50 per category, 500 per server).');
             } else if (component === 'TICKET_SYS' && /ticket generated/.test(m)) {
-                resolve('ticket_fail', 'Un ticket vient d\'être créé avec succès.');
+                resolve('ticket_fail', 'A ticket was just created successfully.');
             } else if (component === 'TICKET_SYS' && /Category full/.test(m)) {
-                raise('category_overflow', 'warning', 'Catégorie de tickets pleine (50/50)', m, 'Supprime les anciens tickets.');
+                raise('category_overflow', 'warning', 'Ticket Category Full (50/50)', m, 'Delete old closed tickets to free space.');
             } else if (component === 'INTERACTION' && /Failed processing interaction/.test(m)) {
                 const n = bump('interaction_err', 10 * 60000);
-                if (n >= 3) raise('interaction_err', 'warning', 'Erreurs sur les boutons', `${n} erreurs en 10 min. Dernière : ${m.replace('Failed processing interaction: ', '')}`, 'Envoie-moi cette erreur pour correction.');
+                if (n >= 3) raise('interaction_err', 'warning', 'Button Interaction Errors', `${n} errors in 10 min. Latest: ${m.replace('Failed processing interaction: ', '')}`, 'Check terminal logs for details.');
             } else if (component === 'SYSTEM' && (level === 'ERROR' || level === 'CRITICAL') && /Uncaught|Unhandled/.test(m)) {
                 const n = bump('crash_err', 10 * 60000);
-                if (n >= 3) raise('crash_err', 'warning', 'Erreurs internes répétées', `${n} erreurs en 10 min. Dernière : ${m.slice(0, 300)}`, 'Envoie-moi cette erreur pour correction.');
+                if (n >= 3) raise('crash_err', 'warning', 'Repeated Internal Errors', `${n} errors in 10 min. Latest: ${m.slice(0, 300)}`, 'Check terminal logs for details.');
             } else if (component === 'UPSTASH' && (level === 'ERROR' || level === 'CRITICAL' || /Disabling Cloud Sync|not found/.test(m))) {
                 lastUpstashErrorAt = Date.now();
-                raise('upstash', 'warning', 'Base de données (Upstash) indisponible', m.slice(0, 300), 'Les données restent sauvegardées sur Discord. Vérifie ta base sur console.upstash.com.');
+                raise('upstash', 'warning', 'Database (Upstash) Unavailable', m.slice(0, 300), 'Data remains safely backed up on Discord. Check your database at console.upstash.com.');
             }
         } catch (e) { console.log('[ALERT] onLog error', e.message); }
     }
 
-    // ---------- 2. Vérifications périodiques ----------
+    // ---------- 2. Periodic health checks ----------
     function check() {
         const now = Date.now();
         try {
-            // Connexion Discord
+            // Discord connection
             if (DISCORD_BOT_TOKEN) {
                 const ready = typeof client.isReady === 'function' && client.isReady();
                 if (!ready) {
                     if (!discordDownSince) discordDownSince = now;
                     if (now - discordDownSince >= DISCONNECT_GRACE) {
                         const gi = global.nxGatewayInfo || {};
-                        const reason = gi.status === 429 ? 'Discord bloque l\'adresse IP du serveur (429).' : gi.status === 401 ? 'Token invalide (401).' : gi.error ? `Erreur réseau : ${gi.error}` : `État de la connexion : ${(['prêt', 'connexion en cours', 'reconnexion en cours', 'inactif (non connecté)', 'presque prêt', 'déconnecté', 'attente des serveurs', 'identification', 'reprise de session'])[client.ws ? client.ws.status : -1] || 'inconnu'}.`;
-                        raise('discord_offline', 'critical', 'Bot déconnecté de Discord', `Hors ligne depuis ${fmtTime(discordDownSince)}. ${reason} Les clients voient "The application didn't respond in time".`, gi.status === 429 ? 'Change de région sur Render ou attends la fin du blocage.' : 'Vérifie les logs Render.');
+                        const reason = gi.status === 429 ? 'Discord blocked the server IP (429).' : gi.status === 401 ? 'Invalid token (401).' : gi.error ? `Network error: ${gi.error}` : `Connection state: ${(['ready', 'connecting', 'reconnecting', 'idle (disconnected)', 'nearly ready', 'disconnected', 'waiting for guilds', 'identifying', 'resuming'])[client.ws ? client.ws.status : -1] || 'unknown'}.`;
+                        raise('discord_offline', 'critical', 'Bot Disconnected from Discord', `Offline since ${fmtTime(discordDownSince)}. ${reason} Customers see "The application didn't respond in time".`, gi.status === 429 ? 'Switch Render region or wait for the block to expire.' : 'Check Render logs.');
                     }
                 } else {
                     discordDownSince = null;
-                    resolve('discord_offline', 'Le bot est reconnecté à Discord.');
-                    resolve('discord_ban', 'Le bot est reconnecté à Discord.');
+                    resolve('discord_offline', 'Bot is reconnected to Discord.');
+                    resolve('discord_ban', 'Bot is reconnected to Discord.');
                     resolve('discord_unreachable');
                     resolve('discord_token');
                 }
             }
-            // Remplissage des catégories de tickets (limite Discord : 50)
+            // Ticket category capacity (Discord limit: 50)
             const guild = client.guilds && client.guilds.cache && client.guilds.cache.first();
             if (guild) {
                 [[CATEGORY_CUSTOMER_ID, 'CUSTOMER', 'cat_customer'], [CATEGORY_SUPPORT_ID, 'SUPPORT', 'cat_support']].forEach(([id, name, key]) => {
                     const n = guild.channels.cache.filter(c => c.parentId === id).size;
-                    if (n >= 45) raise(key, n >= 50 ? 'critical' : 'warning', `Catégorie ${name} presque pleine (${n}/50)`, `Discord limite une catégorie à 50 salons. À 50, les nouveaux tickets iront dans une catégorie de secours.`, `Supprime les anciens tickets de la catégorie ${name}.`);
-                    else if (n < 40) resolve(key, `${n}/50 salons.`);
+                    if (n >= 45) raise(key, n >= 50 ? 'critical' : 'warning', `${name} Category Almost Full (${n}/50)`, `Discord limits each category to 50 channels. At 50, new tickets move to an overflow category.`, `Delete old tickets in the ${name} category.`);
+                    else if (n < 40) resolve(key, `${n}/50 channels.`);
                 });
                 const total = guild.channels.cache.size;
-                if (total >= 450) raise('guild_channels', 'warning', `Serveur presque plein (${total}/500 salons)`, 'Discord limite un serveur à 500 salons.', 'Supprime les anciens tickets.');
+                if (total >= 450) raise('guild_channels', 'warning', `Server Almost Full (${total}/500 channels)`, 'Discord limits each server to 500 channels.', 'Delete old closed tickets.');
                 else if (total < 420) resolve('guild_channels');
             }
-            // Lenteur (event loop)
+            // Event loop lag
             if (typeof eventLoopLag === 'number') {
                 if (eventLoopLag > 1000) { lagHigh++; lagLow = 0; } else if (eventLoopLag < 200) { lagLow++; lagHigh = 0; }
-                if (lagHigh >= 3) raise('lag', 'warning', 'Bot ralenti', `Délai de traitement de ${eventLoopLag} ms (normal < 50 ms). Les boutons peuvent répondre en retard.`, 'Si ça dure, redémarre le service sur Render.');
+                if (lagHigh >= 3) raise('lag', 'warning', 'Bot Experiencing Lag', `Event loop lag at ${eventLoopLag} ms (normal < 50 ms). Buttons may respond slowly.`, 'Restart the service on Render if this persists.');
                 if (lagLow >= 3) resolve('lag');
             }
-            // Mémoire
+            // Memory
             const rssMb = Math.round(process.memoryUsage().rss / 1048576);
-            if (rssMb > MEM_LIMIT_MB * 0.85) raise('memory', 'warning', 'Mémoire presque saturée', `${rssMb} Mo utilisés sur ${MEM_LIMIT_MB} Mo. Risque de redémarrage forcé par Render.`, 'Redémarre le service si ça persiste.');
+            if (rssMb > MEM_LIMIT_MB * 0.85) raise('memory', 'warning', 'Memory Nearly Full', `${rssMb} MB used out of ${MEM_LIMIT_MB} MB. Risk of forced restart on Render.`, 'Restart the service if memory keeps climbing.');
             else if (rssMb < MEM_LIMIT_MB * 0.7) resolve('memory');
-            // Base de données
-            if (active.has('upstash') && !global.upstashDisabled && now - lastUpstashErrorAt > 10 * 60000) resolve('upstash', 'Synchronisation à nouveau possible.');
-            // Rapport quotidien
+            // Database
+            if (active.has('upstash') && !global.upstashDisabled && now - lastUpstashErrorAt > 10 * 60000) resolve('upstash', 'Cloud sync is available again.');
+            // Daily report
             dailyReport(false);
         } catch (e) { console.log('[ALERT] check error', e.message); }
     }
 
-    // ---------- 3. Rapport quotidien ----------
+    // ---------- 3. Daily report ----------
     function dayKey(t) { return new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Paris' }).format(new Date(t)); }
     function dailyReport(force) {
         if (REPORT_HOUR < 0 && !force) return;
@@ -11205,21 +11968,21 @@ const nxMonitor = (() => {
         const rev = parseFloat((memoryStats.revenue || {})[y]) || 0;
         let sales = 0;
         (memoryStats.recent_transactions || []).forEach(tx => { const t = new Date(tx.date).getTime(); if (!isNaN(t) && dayKey(t) === y) sales++; });
-        const incidents = history.filter(h => now - h.at < 86400000 && !h.reminder && h.title !== "Test d'alerte" && (h.severity === 'critical' || h.severity === 'warning'));
+        const incidents = history.filter(h => now - h.at < 86400000 && !h.reminder && h.title !== 'Alert test' && (h.severity === 'critical' || h.severity === 'warning'));
         const guild = client.guilds && client.guilds.cache && client.guilds.cache.first();
         const custN = guild ? guild.channels.cache.filter(c => c.parentId === CATEGORY_CUSTOMER_ID).size : '?';
         const lines = [
             `🕒 ${fmtDateTime(now)}`,
-            `💰 Hier : **£${rev.toFixed(2)}** — ${sales} vente(s)`,
-            `🎫 Tickets ouverts (CUSTOMER) : ${custN}/50`,
-            `🤖 Discord : ${client.isReady && client.isReady() ? 'connecté ✅' : 'DÉCONNECTÉ 🔴'} — Base de données : ${global.upstashDisabled ? 'en pause 🟠' : 'OK ✅'}`,
-            incidents.length ? `⚠️ Incidents (24 h) : ${incidents.length}\n${incidents.slice(0, 5).map(h => `• ${fmtTime(h.at)} — ${h.title}`).join('\n')}` : '✅ Aucun incident sur les dernières 24 h',
-            active.size ? `🔴 Problèmes encore en cours : ${[...active.values()].map(a => a.title).join(', ')}` : null
+            `💰 Yesterday: **£${rev.toFixed(2)}** — ${sales} sale(s)`,
+            `🎫 Open tickets (CUSTOMER): ${custN}/50`,
+            `🤖 Discord: ${client.isReady && client.isReady() ? 'Connected ✅' : 'DISCONNECTED 🔴'} — Database: ${global.upstashDisabled ? 'Paused 🟠' : 'OK ✅'}`,
+            incidents.length ? `⚠️ Incidents (24h): ${incidents.length}\n${incidents.slice(0, 5).map(h => `• ${fmtTime(h.at)} — ${h.title}`).join('\n')}` : '✅ No incidents in the past 24 hours',
+            active.size ? `🔴 Still ongoing: ${[...active.values()].map(a => a.title).join(', ')}` : null
         ];
-        return deliver('info', 'Rapport quotidien Nexus', lines);
+        return deliver('info', 'Nexus Daily Report', lines);
     }
 
-    // ---------- Démarrage ----------
+    // ---------- Startup ----------
     setInterval(check, INTERVAL);
     return {
         onLog, raise, resolve, info, check, dailyReport, deliver, ntfyTopic,
@@ -11227,16 +11990,16 @@ const nxMonitor = (() => {
         onReady: () => {
             const topic = ntfyTopic();
             const commit = (process.env.RENDER_GIT_COMMIT || '').slice(0, 7);
-            info('Bot démarré', [`🕒 ${fmtDateTime(Date.now())}${commit ? ` — version ${commit}` : ''}`, topic ? `📲 Alertes push (même si Discord bloque le bot) : installe l'app **ntfy** et abonne-toi au sujet \`${topic}\`` : null]);
+            info('Bot Online', [`🕒 ${fmtDateTime(Date.now())}${commit ? ` — commit ${commit}` : ''}`, topic ? `📲 Push alerts (works even if Discord rate-limits the bot): install the **ntfy** app and subscribe to topic \`${topic}\`` : null]);
         },
-        test: () => deliver('warning', 'Test d\'alerte', [`🕒 ${fmtDateTime(Date.now())}`, '📋 Ceci est un test : si tu lis ce message, les alertes fonctionnent.', `📲 Sujet ntfy : ${ntfyTopic()}`], true)
+        test: () => deliver('warning', 'Alert test', [`🕒 ${fmtDateTime(Date.now())}`, '📋 This is a test: if you can read this, alerts are working.', `📲 ntfy topic: ${ntfyTopic()}`], true)
     };
 })();
 global.nxMonitor = nxMonitor;
 
 // === [ANCHOR: STARTUP_DEBUG] ===
 systemLog('INFO', 'SYSTEM', 'Starting Nexus Bot instance...');
-console.log('Token:', DISCORD_BOT_TOKEN ? '✅ Présent' : '❌ Manquant');
+console.log('Token:', DISCORD_BOT_TOKEN ? '✅ Present' : '❌ Missing');
 
 if (DISCORD_BOT_TOKEN) {
     const loginWithRetry = async (retries = 10, delay = 5000) => {
