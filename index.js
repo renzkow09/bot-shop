@@ -6005,6 +6005,7 @@ const server = http.createServer(async (req, res) => {
 <meta property='og:type' content='website'>
 <meta property='og:url' content='__SHARE_URL__'>
 <meta property='og:image' content='__OG_URL__'>
+<script type='application/ld+json'>{"@context":"https://schema.org","@type":"Organization","name":"The Velvet Room","url":"__SHARE_URL__","logo":"__OG_URL__","description":"Private 18+ members-only Discord club. Midnight craving drops, VIP velvet rope passes, Spin-Me Roulette. Discretion guaranteed."}</script>
 <meta name='theme-color' content='#0b020a'>
 <link rel='icon' href='/join/asset/velvet-icon.jpg'>
 <link rel='preconnect' href='https://fonts.googleapis.com'>
@@ -6090,9 +6091,23 @@ h1 em{font-style:italic;color:transparent;background:linear-gradient(120deg,#ffd
 </script>
 </body>
 </html>`;
-        const finalHTML = promoHTML.replace('__OG_URL__', ogUrl).replace('__SHARE_URL__', shareUrl);
+        const finalHTML = promoHTML.split('__OG_URL__').join(ogUrl).split('__SHARE_URL__').join(shareUrl);
         res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'public, max-age=300' });
         return res.end(finalHTML);
+    }
+
+    // 🔎 [API_ROUTE: /robots.txt] - SEO crawl allowance for the promo page
+    if (req.url === '/robots.txt') {
+        const baseUrl = (process.env.RENDER_EXTERNAL_URL || '').replace(/\/+$/, '');
+        res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'public, max-age=86400' });
+        return res.end('User-agent: *\nAllow: /join\nAllow: /join/asset/\nDisallow: /\nDisallow: /api/\nDisallow: /dashboard\n' + (baseUrl ? ('Sitemap: ' + baseUrl + '/sitemap.xml\n') : ''));
+    }
+    // 🗺️ [API_ROUTE: /sitemap.xml] - SEO sitemap for the promo page
+    if (req.url === '/sitemap.xml') {
+        const baseUrl = (process.env.RENDER_EXTERNAL_URL || '').replace(/\/+$/, '');
+        const loc = baseUrl ? baseUrl + '/join' : '/join';
+        res.writeHead(200, { 'Content-Type': 'application/xml; charset=utf-8', 'Cache-Control': 'public, max-age=86400' });
+        return res.end(`<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n  <url><loc>${loc}</loc><changefreq>weekly</changefreq><priority>0.8</priority></url>\n</urlset>\n`);
     }
 
     // 🚀 [API_ROUTE: /download-code] - Route API backend
