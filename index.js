@@ -171,7 +171,10 @@ let memoryStats = {
     products: {}, subscriptions: {}, buy_links: {}, pending_reviews: [], overrides: {},
     activity_feed: [],
     funnel: { total: {}, daily: {}, failedReasons: {} },
-    growth: { winbacks: [], vipOffersSent: {}, lastDropKey: "", lastPurchaseAt: {}, lastFunnelAlertAt: 0 },
+    growth: {
+        winbacks: [], vipOffersSent: {}, lastDropKey: "", lastPurchaseAt: {}, lastFunnelAlertAt: 0,
+        ticketBoost: { campaigns: 0, messagesSent: 0, uniqueBuyers: 0, conversions: 0, revenueGenerated: 0, lastCampaignAt: 0, lastCampaignSent: 0, users: {}, channels: {}, daily: {}, recentConversions: [] }
+    },
     mystery_box: { enabled: true, price: 15, tiers: [] },
     last_update: Date.now()
 };
@@ -257,6 +260,100 @@ function trackFunnel(event, extra = {}) {
             for (const d of days.slice(0, days.length - 90)) delete memoryStats.funnel.daily[d];
         }
     } catch (e) {}
+}
+
+function ensureTicketBoostStats() {
+    if (!memoryStats.growth || typeof memoryStats.growth !== "object") {
+        memoryStats.growth = { winbacks: [], vipOffersSent: {}, lastDropKey: "", lastPurchaseAt: {}, lastFunnelAlertAt: 0 };
+    }
+    if (!memoryStats.growth.ticketBoost || typeof memoryStats.growth.ticketBoost !== "object") {
+        memoryStats.growth.ticketBoost = {
+            campaigns: 0, messagesSent: 0, uniqueBuyers: 0, conversions: 0, revenueGenerated: 0,
+            lastCampaignAt: 0, lastCampaignSent: 0, users: {}, channels: {}, daily: {}, recentConversions: []
+        };
+    }
+    const tb = memoryStats.growth.ticketBoost;
+    if (!tb.users || typeof tb.users !== "object") tb.users = {};
+    if (!tb.channels || typeof tb.channels !== "object") tb.channels = {};
+    if (!tb.daily || typeof tb.daily !== "object") tb.daily = {};
+    if (!Array.isArray(tb.recentConversions)) tb.recentConversions = [];
+    return tb;
+}
+
+function recordTicketBoostPurchase({ userId, username, channelId, amount, itemSummary, isUpsell = false }) {
+    try {
+        const tb = ensureTicketBoostStats();
+        const now = Date.now();
+        const WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
+        const chEntry = channelId ? tb.channels[channelId] : null;
+        let userKey = userId ? String(userId) : (username ? 'name:' + String(username).toLowerCase() : null);
+        let uEntry = userKey ? tb.users[userKey] : null;
+
+        // Fallback: match by boosted channel if userId wasn't known when channel was boosted
+        if (!uEntry && chEntry && chEntry.userKey && tb.users[chEntry.userKey]) {
+            const legacy = tb.users[chEntry.userKey];
+            if (userKey && chEntry.userKey !== userKey) {
+                tb.users[userKey] = { ...legacy, userId: userId || legacy.userId, username: username || legacy.username };
+                delete tb.users[chEntry.userKey];
+                chEntry.userKey = userKey;
+                uEntry = tb.users[userKey];
+            } else {
+                uEntry = legacy;
+            }
+        }
+
+        const boostAt = (chEntry && chEntry.at) || (uEntry && uEntry.lastBoostAt) || 0;
+        if (!boostAt || now < boostAt || (now - boostAt > WINDOW_MS && !chEntry)) return false;
+
+        if (!uEntry && userKey) {
+            uEntry = { userId: userId || null, username: username || 'Customer', lastBoostAt: boostAt, boostCount: 1, everConverted: false, convertedSinceLastBoost: false, convertedCount: 0, convertedRevenue: 0, lastConvertedAt: 0 };
+            tb.users[userKey] = uEntry;
+        }
+        if (!uEntry) return false;
+
+        const today = getParisDateStr();
+        if (!tb.daily[today]) tb.daily[today] = { sent: 0, buyers: 0, orders: 0, revenue: 0 };
+        const val = Math.max(0, parseFloat(amount) || 0);
+
+        if (!isUpsell) {
+            if (!uEntry.everConverted) {
+                uEntry.everConverted = true;
+                tb.uniqueBuyers = (tb.uniqueBuyers || 0) + 1;
+            }
+            if (!uEntry.convertedSinceLastBoost) {
+                uEntry.convertedSinceLastBoost = true;
+                tb.daily[today].buyers = (tb.daily[today].buyers || 0) + 1;
+            }
+            tb.conversions = (tb.conversions || 0) + 1;
+            tb.daily[today].orders = (tb.daily[today].orders || 0) + 1;
+            uEntry.convertedCount = (uEntry.convertedCount || 0) + 1;
+            uEntry.lastConvertedAt = now;
+            if (chEntry) chEntry.converted = true;
+            tb.recentConversions.unshift({
+                username: username || uEntry.username || 'Customer',
+                userId: userId || uEntry.userId || null,
+                amount: Math.round(val * 100) / 100,
+                items: itemSummary || 'Shop Order',
+                minutesToBuy: Math.max(1, Math.round((now - boostAt) / 60000)),
+                date: new Date().toLocaleString('en-US'),
+                day: today
+            });
+            if (tb.recentConversions.length > 50) tb.recentConversions = tb.recentConversions.slice(0, 50);
+            trackFunnel('ticket_boost_converted', { userId });
+        } else if (tb.recentConversions[0] && ((userId && tb.recentConversions[0].userId === userId) || tb.recentConversions[0].username === username)) {
+            tb.recentConversions[0].amount = Math.round(((tb.recentConversions[0].amount || 0) + val) * 100) / 100;
+            tb.recentConversions[0].hasUpsell = true;
+            if (itemSummary) tb.recentConversions[0].items = String(tb.recentConversions[0].items || '') + ' + ' + itemSummary;
+        }
+
+        tb.revenueGenerated = Math.round(((tb.revenueGenerated || 0) + val) * 100) / 100;
+        uEntry.convertedRevenue = Math.round(((uEntry.convertedRevenue || 0) + val) * 100) / 100;
+        tb.daily[today].revenue = Math.round(((tb.daily[today].revenue || 0) + val) * 100) / 100;
+
+        const dKeys = Object.keys(tb.daily).sort();
+        if (dKeys.length > 90) { for (const dk of dKeys.slice(0, dKeys.length - 90)) delete tb.daily[dk]; }
+        return true;
+    } catch (e) { return false; }
 }
 
 // === [ANCHOR: CLOUD_SYNC_FUNCTIONS] ===
@@ -570,9 +667,13 @@ function applySalesGrowthDefaults() {
         }
     }
 
-    // 9) Ensure welcome-back promo exists (20%, 1 use per code is handled at checkout; here a shared code)
+    // 9) Ensure welcome-back & ticket-boost promos exist
     if (!memoryStats.promo_codes["WELCOME20"]) {
         memoryStats.promo_codes["WELCOME20"] = { discount: 20, limit: 9999, used: 0, createdAt: new Date().toLocaleDateString('en-US') };
+        changed = true;
+    }
+    if (!memoryStats.promo_codes["SEXY25"]) {
+        memoryStats.promo_codes["SEXY25"] = { discount: 25, limit: 9999, used: 0, createdAt: new Date().toLocaleDateString('en-US') };
         changed = true;
     }
 
@@ -836,7 +937,8 @@ function ensureMemoryInitialized() {
                 custom_request_received: "💌 **Got it, {user}!** We received your custom request (**{product}**) 💛\nWe'll get back to you within **48 hours** — thank you!",
                 key_help: "🔑 **Where to find your code:**\n1. Open your order (e.g. on Eneba).\n2. Tap **Show key / Reveal code**.\n3. Copy that code and send it right here!\n\n*(Don't send the `O-...` order number — just the code itself 😊 Stuck? Tap **🎧 Need help**!)*",
                 order_number_hint: "Oops, `{code}` is your order number, not the code itself! 😊\nOpen your order → tap **Show key / Reveal code** → copy that code and send it here 💛",
-                promo_needs_voucher: "🎟️ Nice! Your **-{discount}%** promo (`{code}`) is saved 🎉\nNow send your **Rewarble code** here and the discount will apply automatically 💛"
+                promo_needs_voucher: "🎟️ Nice! Your **-{discount}%** promo (`{code}`) is saved 🎉\nNow send your **Rewarble code** here and the discount will apply automatically 💛",
+                shop_ticket_boost: "Hey {user}… don't leave me waiting in here all alone 😘🔥\n\nI slipped a private little treat into your room just for right now:\n💋 Code **{promo}** gives you **-{discount}% OFF** everything — my **📸 Photo Pack (£10 → £7.50)**, **🔥 {featured}**, or a naughty **🎁 Mystery Box**!\n\nJust drop your **Rewarble code** right here (your **-{discount}%** is already unlocked for you!) and I'll send everything straight to your DMs in seconds 💛✨"
             };
             if (!memoryStats.messages) memoryStats.messages = { ...defaultMessages };
             else {
@@ -1283,6 +1385,7 @@ function ensureMemoryInitialized() {
             if (!Array.isArray(memoryStats.growth.winbacks)) memoryStats.growth.winbacks = [];
             if (!memoryStats.growth.vipOffersSent) memoryStats.growth.vipOffersSent = {};
             if (!memoryStats.growth.lastPurchaseAt) memoryStats.growth.lastPurchaseAt = {};
+            ensureTicketBoostStats();
             if (!memoryStats.mystery_box || typeof memoryStats.mystery_box !== "object") memoryStats.mystery_box = { enabled: true, price: 15, tiers: [] };
             // One-time sales growth migration (idempotent)
             try { applySalesGrowthDefaults(); } catch (e) { systemLog('WARN', 'GROWTH', 'Growth migration skipped: ' + e.message); }
@@ -1413,6 +1516,13 @@ function validateAndSanitizeSchema(data) {
     if (!Array.isArray(sanitized.growth.winbacks)) sanitized.growth.winbacks = [];
     if (!sanitized.growth.vipOffersSent || typeof sanitized.growth.vipOffersSent !== 'object') sanitized.growth.vipOffersSent = {};
     if (!sanitized.growth.lastPurchaseAt || typeof sanitized.growth.lastPurchaseAt !== 'object') sanitized.growth.lastPurchaseAt = {};
+    if (!sanitized.growth.ticketBoost || typeof sanitized.growth.ticketBoost !== 'object') {
+        sanitized.growth.ticketBoost = { campaigns: 0, messagesSent: 0, uniqueBuyers: 0, conversions: 0, revenueGenerated: 0, lastCampaignAt: 0, lastCampaignSent: 0, users: {}, channels: {}, daily: {}, recentConversions: [] };
+    }
+    if (!sanitized.growth.ticketBoost.users || typeof sanitized.growth.ticketBoost.users !== 'object') sanitized.growth.ticketBoost.users = {};
+    if (!sanitized.growth.ticketBoost.channels || typeof sanitized.growth.ticketBoost.channels !== 'object') sanitized.growth.ticketBoost.channels = {};
+    if (!sanitized.growth.ticketBoost.daily || typeof sanitized.growth.ticketBoost.daily !== 'object') sanitized.growth.ticketBoost.daily = {};
+    if (!Array.isArray(sanitized.growth.ticketBoost.recentConversions)) sanitized.growth.ticketBoost.recentConversions = [];
     if (!sanitized.mystery_box || typeof sanitized.mystery_box !== 'object') sanitized.mystery_box = { enabled: true, price: 15, tiers: [] };
     
     return sanitized;
@@ -1784,9 +1894,13 @@ function buildAiAnalyticsExport() {
     L.push('');
     const funnelTotal = (st.funnel && st.funnel.total) || {};
     const funnelReasons = (st.funnel && st.funnel.failedReasons) || {};
-    const funnelSteps = ['ticket_opened', 'code_attempted', 'code_validated', 'code_failed', 'menu_shown', 'product_selected', 'checkout_completed', 'delivered', 'upsell_offered', 'upsell_accepted', 'review_submitted', 'ticket_reminded', 'winback_sent', 'vip_offer_sent', 'drop_announced'];
+    const funnelSteps = ['ticket_opened', 'code_attempted', 'code_validated', 'code_failed', 'menu_shown', 'product_selected', 'checkout_completed', 'delivered', 'upsell_offered', 'upsell_accepted', 'review_submitted', 'ticket_reminded', 'winback_sent', 'ticket_boost_sent', 'ticket_boost_converted', 'vip_offer_sent', 'drop_announced'];
     table(['Étape', 'Total'], funnelSteps.map(s => [s, num(funnelTotal[s])]));
     L.push('Raisons d\'échec de code : ' + (Object.keys(funnelReasons).length ? Object.entries(funnelReasons).map(([k, v]) => k + ' = ' + v).join(', ') : '—') + '.');
+    L.push('');
+    const tbExp = (st.growth && st.growth.ticketBoost) || {};
+    const tbReached = Object.keys(tbExp.users || {}).length;
+    L.push('Relances tickets shop (Boost) : ' + num(tbExp.campaigns) + ' campagne(s), ' + num(tbExp.messagesSent) + ' message(s) envoyés (' + tbReached + ' clients touchés) → **' + num(tbExp.uniqueBuyers) + ' acheteurs uniques** (' + num(tbExp.conversions) + ' commandes, ' + gbp(num(tbExp.revenueGenerated)) + ').');
     L.push('');
     L.push('## 10. Avis clients');
     L.push('');
@@ -2945,6 +3059,7 @@ client.on('interactionCreate', async (interaction) => {
                 state.pendingUpsell = null;
                 if (leftover !== Infinity) state.leftoverBalance = Math.max(0, leftover - price);
                 logStat('revenue', price, { username: interaction.user.username, userId: interaction.user.id, productId: upsellId, productName: product.name });
+                recordTicketBoostPurchase({ userId: interaction.user.id, username: interaction.user.username, channelId: interaction.channel ? interaction.channel.id : null, amount: price, itemSummary: product.name, isUpsell: true });
                 trackFunnel('upsell_accepted', { userId: interaction.user.id });
                 trackFunnel('delivered', { userId: interaction.user.id });
                 try {
@@ -3399,6 +3514,17 @@ client.on('interactionCreate', async (interaction) => {
                             upsellCandidate = { id: product.upsellId, product: memoryStats.products[product.upsellId], discount: parseInt(product.upsellDiscount || 20, 10) || 20 };
                         }
                     }
+                }
+                const paidItemsSummary = (state.cartItems || []).filter(i => !i.isCustom).map(i => i.name).join(', ');
+                if ((state.cartItems || []).some(i => !i.isCustom)) {
+                    recordTicketBoostPurchase({
+                        userId: interaction.user.id,
+                        username: interaction.user.username,
+                        channelId: interaction.channel ? interaction.channel.id : null,
+                        amount: state.cartTotal,
+                        itemSummary: paidItemsSummary || 'Shop Order',
+                        isUpsell: false
+                    });
                 }
                 syncCloud();
 
@@ -5611,6 +5737,133 @@ const server = http.createServer(async (req, res) => {
                     res.writeHead(200, { 'Content-Type': 'application/json' });
                     return res.end(JSON.stringify({ success: true, started: true, total: targets.length }));
                 }
+                    // 🔥 [API_ACTION: boost_open_shop_tickets] - Relance tous les tickets shop-* ouverts avec offre sexy -25%
+                else if (data.action === 'boost_open_shop_tickets') {
+                    const targets = [...guild.channels.cache.filter(c => c.type !== ChannelType.GuildCategory && c.name && c.name.startsWith('shop-')).values()].filter(c => {
+                        const st = channelStates.get(c.id);
+                        return !(st && st.redeemed);
+                    });
+                    if (global.nxShopBoostRunning) {
+                        res.writeHead(200, { 'Content-Type': 'application/json' });
+                        return res.end(JSON.stringify({ success: false, running: true, total: targets.length }));
+                    }
+                    if (targets.length === 0) {
+                        res.writeHead(200, { 'Content-Type': 'application/json' });
+                        return res.end(JSON.stringify({ success: true, started: false, total: 0 }));
+                    }
+                    global.nxShopBoostRunning = true;
+                    const promoCode = 'SEXY25';
+                    const promoDiscount = 25;
+                    if (!memoryStats.promo_codes) memoryStats.promo_codes = {};
+                    if (!memoryStats.promo_codes[promoCode]) {
+                        memoryStats.promo_codes[promoCode] = { discount: promoDiscount, limit: 9999, used: 0, createdAt: new Date().toLocaleDateString('en-US') };
+                    } else if ((parseFloat(memoryStats.promo_codes[promoCode].discount) || 0) < promoDiscount) {
+                        memoryStats.promo_codes[promoCode].discount = promoDiscount;
+                    }
+                    const featuredEntry = Object.entries(memoryStats.products || {}).find(([, p]) => p && p.featured && !isArchivedProduct(p)) || Object.entries(memoryStats.products || {}).find(([, p]) => p && !isArchivedProduct(p) && !p.isBundle);
+                    const featuredName = featuredEntry ? featuredEntry[1].name : '3-Min Video';
+                    const hasBuyLinks = Object.values(memoryStats.buy_links || {}).some(l => l && l.url);
+
+                    systemLog('INFO', 'GROWTH', `Sexy ticket boost launched across ${targets.length} open shop channel(s).`);
+                    (async () => {
+                        let sent = 0, failed = 0;
+                        const tb = ensureTicketBoostStats();
+                        const now = Date.now();
+                        const today = getParisDateStr();
+                        if (!tb.daily[today]) tb.daily[today] = { sent: 0, buyers: 0, orders: 0, revenue: 0 };
+                        // Prune channel entries older than 7 days
+                        for (const [cid, ce] of Object.entries(tb.channels)) {
+                            if (!ce || now - (ce.at || 0) > 7 * 24 * 60 * 60 * 1000) delete tb.channels[cid];
+                        }
+                        try {
+                            const sexyVariants = [
+                                "Hey {user}… don't leave me waiting in here all alone 😘🔥\n\nI slipped a private little treat into your room just for right now:\n💋 Code **{promo}** gives you **-{discount}% OFF** everything — my **📸 Photo Pack (£10 → £7.50)**, **🔥 {featured}**, or a naughty **🎁 Mystery Box**!\n\nJust drop your **Rewarble code** right here (your **-{discount}%** is already unlocked for you!) and I'll send everything straight to your DMs in seconds 💛✨",
+                                "Psst {user}… still peeking? 😉💋\n\nSince you already opened our private room, I unlocked a secret **-{discount}% VIP treat** ({promo}) just for you!\n🔥 Grab **📸 Photo Pack** for **£7.50**, **🎬 {featured}**, or test your luck on the **🎁 Mystery Box** — everything lands privately in your DMs right away.\n\nSend your **Rewarble code** below whenever you're ready for me 😘💛",
+                                "Hey {user}… I kept this private room warm just for you 🥰🔥\n\nWant something special tonight? Your personal **-{discount}% OFF** perk (**{promo}**) is active in this chat right now!\n💋 Pick any **photo set, hot video ({featured}), or bundle** — instant, discreet delivery straight to your DMs.\n\nJust paste your **Rewarble code** here and let's have some fun ✨💛"
+                            ];
+                            const defaultBoostTpl = sexyVariants[0];
+                            const customTpl = memoryStats.messages && memoryStats.messages.shop_ticket_boost;
+                            const useCustom = customTpl && customTpl.trim() && customTpl !== defaultBoostTpl;
+
+                            for (let idx = 0; idx < targets.length; idx++) {
+                                const c = targets[idx];
+                                try {
+                                    let st = channelStates.get(c.id);
+                                    if (st && st.redeemed) continue;
+                                    // Identify customer userId from channelStates or channel permission overwrites
+                                    let ownerId = st && st.userId ? st.userId : null;
+                                    let ownerName = st && st.username ? st.username : c.name.replace(/^shop-/, '');
+                                    if (!ownerId && c.permissionOverwrites && c.permissionOverwrites.cache) {
+                                        const po = c.permissionOverwrites.cache.find(o => (o.type === 1 || o.type === 'member') && o.id !== client.user.id && o.id !== c.guild.id);
+                                        if (po) ownerId = po.id;
+                                    }
+                                    if (ownerId && (!ownerName || ownerName === c.name.replace(/^shop-/, ''))) {
+                                        const mem = c.guild.members.cache.get(ownerId);
+                                        if (mem && mem.user) ownerName = mem.user.username;
+                                    }
+                                    if (!st) {
+                                        st = { validated: false, processing: false, promo: null, redeemed: false, cart: [], cartItems: [], cartTotal: 0, balance: 0, openedAt: now, userId: ownerId, username: ownerName };
+                                        channelStates.set(c.id, st);
+                                    }
+                                    // Pre-unlock -25% discount automatically in this ticket!
+                                    if (st.balance > 0 && st.balance !== Infinity) {
+                                        if (!st.promo || (st.promo.discount || 0) < promoDiscount) st.promo = { name: promoCode, discount: promoDiscount };
+                                    } else {
+                                        st.pendingPromo = { name: promoCode, discount: promoDiscount };
+                                    }
+
+                                    const btnRow = new ActionRowBuilder();
+                                    if (hasBuyLinks) btnRow.addComponents(new ButtonBuilder().setCustomId('need_a_code').setLabel('💳 Need a code?').setStyle(ButtonStyle.Success));
+                                    btnRow.addComponents(
+                                        new ButtonBuilder().setCustomId('help_find_key').setLabel("🔑 Where's my code?").setStyle(ButtonStyle.Primary),
+                                        new ButtonBuilder().setCustomId('open_support_ticket').setLabel('🎧 Need help').setStyle(ButtonStyle.Secondary),
+                                        new ButtonBuilder().setCustomId('request_close_ticket').setLabel('🔒 Close').setStyle(ButtonStyle.Danger)
+                                    );
+
+                                    const chosenTpl = useCustom ? customTpl : sexyVariants[idx % sexyVariants.length];
+                                    const mention = ownerId ? `<@${ownerId}>` : `**${ownerName || 'gorgeous'}**`;
+                                    const msgText = chosenTpl
+                                        .replace(/\{user\}/g, mention)
+                                        .replace(/\{promo\}/g, promoCode)
+                                        .replace(/\{discount\}/g, String(promoDiscount))
+                                        .replace(/\{featured\}/g, featuredName);
+
+                                    await c.send({ content: msgText, components: [btnRow] });
+                                    sent++;
+
+                                    const userKey = ownerId ? String(ownerId) : ('channel:' + c.id);
+                                    const prevU = tb.users[userKey] || { userId: ownerId || null, username: ownerName || 'Customer', boostCount: 0, everConverted: false, convertedCount: 0, convertedRevenue: 0, lastConvertedAt: 0 };
+                                    prevU.lastBoostAt = Date.now();
+                                    prevU.boostCount = (prevU.boostCount || 0) + 1;
+                                    prevU.convertedSinceLastBoost = false;
+                                    if (ownerId) prevU.userId = ownerId;
+                                    if (ownerName) prevU.username = ownerName;
+                                    tb.users[userKey] = prevU;
+                                    tb.channels[c.id] = { at: Date.now(), userKey, userId: ownerId || null, username: ownerName || 'Customer', converted: false };
+                                    tb.messagesSent = (tb.messagesSent || 0) + 1;
+                                    tb.daily[today].sent = (tb.daily[today].sent || 0) + 1;
+                                    trackFunnel('ticket_boost_sent', { userId: ownerId });
+                                } catch (e) {
+                                    failed++;
+                                    systemLog('WARN', 'GROWTH', `Could not boost ${c.name}: ${e.message}`);
+                                }
+                                await new Promise(r => setTimeout(r, 400));
+                            }
+                            if (sent > 0) {
+                                tb.campaigns = (tb.campaigns || 0) + 1;
+                                tb.lastCampaignAt = Date.now();
+                                tb.lastCampaignSent = sent;
+                                addActivity('sale', `🔥 Boosted ${sent} open shop ticket(s) with -${promoDiscount}% sexy offer (${promoCode})`);
+                                syncCloud();
+                            }
+                        } finally {
+                            global.nxShopBoostRunning = false;
+                        }
+                        systemLog('INFO', 'GROWTH', `Sexy ticket boost complete: ${sent} sent, ${failed} failed.`);
+                    })();
+                    res.writeHead(200, { 'Content-Type': 'application/json' });
+                    return res.end(JSON.stringify({ success: true, started: true, total: targets.length }));
+                }
                     // ⚡ [API_ACTION: close_all] - Point de terminaison API Action
                 else if (data.action === 'close_all') {
                     guild.channels.cache.forEach(c => {
@@ -7035,7 +7288,11 @@ const server = http.createServer(async (req, res) => {
                     <svg style='position:absolute; right:10px; top:50%; transform:translateY(-50%); pointer-events:none; opacity:0.5;' width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"></polyline></svg>
                 </div>
             </div>
-            <div style='display:flex; gap:10px; flex-wrap:wrap; align-items:center;'><button class='admin-btn btn-red' id='btn-delete-support-tickets' style='margin:0; padding:10px 18px; display:flex; align-items:center; gap:8px; border-radius:14px;' onclick='window.deleteAllSupportTickets(this)' title='Deletes all support-* channels on Discord (shop tickets are kept)'>
+            <div style='display:flex; gap:10px; flex-wrap:wrap; align-items:center;'>
+            <button class='admin-btn' id='btn-boost-shop-tickets' style='margin:0; padding:10px 18px; display:flex; align-items:center; gap:8px; border-radius:14px; background:linear-gradient(135deg, #ec4899 0%, #f43f5e 55%, #f59e0b 100%); color:#fff; border:none; font-weight:700; box-shadow:0 5px 18px rgba(236,72,153,0.35); transition: all 0.3s cubic-bezier(0.16, 1, 0.3, 1);' onmouseover='this.style.transform="translateY(-2px)"; this.style.boxShadow="0 8px 25px rgba(236,72,153,0.55)"' onmouseout='this.style.transform="none"; this.style.boxShadow="0 5px 18px rgba(236,72,153,0.35)"' onclick='window.boostOpenShopTickets(this)' title='Send a sexy -25% VIP offer (SEXY25 auto-unlocked) to all open shop-* tickets and track buyers in Analytics'>
+                🔥 Boost Open Shop Tickets
+            </button>
+            <button class='admin-btn btn-red' id='btn-delete-support-tickets' style='margin:0; padding:10px 18px; display:flex; align-items:center; gap:8px; border-radius:14px;' onclick='window.deleteAllSupportTickets(this)' title='Deletes all support-* channels on Discord (shop tickets are kept)'>
                 <svg width='17' height='17' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><polyline points='3 6 5 6 21 6'></polyline><path d='M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6'></path><path d='M10 11v6'></path><path d='M14 11v6'></path><path d='M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2'></path></svg>
                 Delete all support tickets
             </button>
@@ -7131,8 +7388,52 @@ const server = http.createServer(async (req, res) => {
         </div>
 </div>
 <div id='analytics' class='tab-content'>
-               <div class='nx-page-head'><div><h1 class='nx-page-title'>Analytics</h1><p class='nx-page-sub'>Sales performance, buying patterns and community growth.</p></div><div style='display:flex; gap:10px; align-items:center; flex-wrap:wrap;'><a class='admin-btn btn-green' id='btn-export-ai' href='/api/export-ai' download onclick='showToast("Preparing AI export...", "success")' title='Download all analytics (anonymised) as a Markdown file ready to send to an AI for feedback' style='margin:0; padding:8px 16px; font-size:0.82em; text-decoration:none; display:inline-flex; align-items:center; gap:7px; border-radius:12px;'><svg width='15' height='15' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'><path d='M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4'/><polyline points='7 10 12 15 17 10'/><line x1='12' y1='15' x2='12' y2='3'/></svg>Export for AI</a><div class='nx-seg' id='nx-an-range'><button data-range='7'>7D</button><button data-range='30' class='active'>30D</button><button data-range='90'>90D</button><button data-range='0'>All</button></div></div></div>
+               <div class='nx-page-head'><div><h1 class='nx-page-title'>Analytics</h1><p class='nx-page-sub'>Sales performance, buying patterns and community growth.</p></div><div style='display:flex; gap:10px; align-items:center; flex-wrap:wrap;'><button class='admin-btn' onclick='window.boostOpenShopTickets(this)' title='Relance all open shop-* tickets with a sexy -25% offer (SEXY25) and track post-boost buyers' style='margin:0; padding:8px 16px; font-size:0.82em; display:inline-flex; align-items:center; gap:7px; border-radius:12px; background:linear-gradient(135deg, #ec4899 0%, #f43f5e 55%, #f59e0b 100%); color:#fff; border:none; font-weight:700; box-shadow:0 4px 15px rgba(236,72,153,0.32); cursor:pointer;'>🔥 Boost Open Shop Tickets</button><a class='admin-btn btn-green' id='btn-export-ai' href='/api/export-ai' download onclick='showToast("Preparing AI export...", "success")' title='Download all analytics (anonymised) as a Markdown file ready to send to an AI for feedback' style='margin:0; padding:8px 16px; font-size:0.82em; text-decoration:none; display:inline-flex; align-items:center; gap:7px; border-radius:12px;'><svg width='15' height='15' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'><path d='M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4'/><polyline points='7 10 12 15 17 10'/><line x1='12' y1='15' x2='12' y2='3'/></svg>Export for AI</a><div class='nx-seg' id='nx-an-range'><button data-range='7'>7D</button><button data-range='30' class='active'>30D</button><button data-range='90'>90D</button><button data-range='0'>All</button></div></div></div>
                <div class='nx-kpi-row'><div class='nx-kpi' style='--kpi-c:var(--accent-green)'><div class='nx-kpi-label'>Revenue</div><div class='nx-kpi-value' id='nx-kpi-rev'>—</div><div class='nx-kpi-foot' id='nx-kpi-rev-foot'>&nbsp;</div></div><div class='nx-kpi' style='--kpi-c:#818cf8'><div class='nx-kpi-label'>Orders</div><div class='nx-kpi-value' id='nx-kpi-orders'>—</div><div class='nx-kpi-foot' id='nx-kpi-orders-foot'>&nbsp;</div></div><div class='nx-kpi' style='--kpi-c:#f59e0b'><div class='nx-kpi-label'>Avg. order value</div><div class='nx-kpi-value' id='nx-kpi-aov'>—</div><div class='nx-kpi-foot' id='nx-kpi-aov-foot'>&nbsp;</div></div><div class='nx-kpi' style='--kpi-c:#ec4899'><div class='nx-kpi-label'>Best day</div><div class='nx-kpi-value' id='nx-kpi-best'>—</div><div class='nx-kpi-foot' id='nx-kpi-best-foot'>&nbsp;</div></div><div class='nx-kpi' style='--kpi-c:#06b6d4'><div class='nx-kpi-label'>Net members</div><div class='nx-kpi-value' id='nx-kpi-net'>—</div><div class='nx-kpi-foot' id='nx-kpi-net-foot'>&nbsp;</div></div></div>
+               <div class='box' id='nx-ticket-boost-panel' style='margin-bottom:14px; border:1px solid rgba(236,72,153,0.28); background:linear-gradient(145deg, rgba(236,72,153,0.08) 0%, rgba(18,19,28,0.85) 55%); position:relative; overflow:hidden;'>
+                   <div class='nx-chart-head' style='margin-bottom:14px; flex-wrap:wrap; gap:10px;'>
+                       <div>
+                           <h3 class='nx-chart-title' style='display:flex; align-items:center; gap:8px; font-size:1.12em;'>🔥 Open Shop Ticket Boost — Post-Follow-Up Buyers</h3>
+                           <div class='nx-chart-sub'>Tracks how many customers actually purchased after receiving a sexy follow-up offer in their open shop ticket (<code style='color:#f472b6;'>SEXY25</code> · -25% OFF)</div>
+                       </div>
+                       <div style='display:flex; align-items:center; gap:10px; flex-wrap:wrap;'>
+                           <span class='nx-chart-sub' id='nx-boost-last-note' style='margin:0;'>No boost sent yet</span>
+                           <button class='admin-btn' onclick='window.boostOpenShopTickets(this)' style='margin:0; padding:7px 14px; font-size:0.8em; border-radius:10px; background:rgba(236,72,153,0.18); color:#fbcfe8; border:1px solid rgba(236,72,153,0.4); font-weight:600; cursor:pointer;'>💋 Send Sexy Boost Now</button>
+                       </div>
+                   </div>
+                   <div style='display:grid; grid-template-columns:repeat(auto-fit, minmax(185px, 1fr)); gap:12px; margin-bottom:16px;'>
+                       <div class='nx-kpi' style='--kpi-c:#ec4899; background:rgba(236,72,153,0.09); border-color:rgba(236,72,153,0.3);'>
+                           <div class='nx-kpi-label'>People Bought After Boost</div>
+                           <div class='nx-kpi-value' id='nx-boost-buyers' style='color:#fbcfe8;'>0</div>
+                           <div class='nx-kpi-foot' id='nx-boost-buyers-foot'>0 unique buyers all-time</div>
+                       </div>
+                       <div class='nx-kpi' style='--kpi-c:#f59e0b;'>
+                           <div class='nx-kpi-label'>Tickets Boosted</div>
+                           <div class='nx-kpi-value' id='nx-boost-sent'>0</div>
+                           <div class='nx-kpi-foot' id='nx-boost-sent-foot'>0 campaigns launched</div>
+                       </div>
+                       <div class='nx-kpi' style='--kpi-c:#10b981;'>
+                           <div class='nx-kpi-label'>Boost Conversion Rate</div>
+                           <div class='nx-kpi-value' id='nx-boost-rate'>0%</div>
+                           <div class='nx-kpi-foot' id='nx-boost-rate-foot'>boosted users → buyers</div>
+                       </div>
+                       <div class='nx-kpi' style='--kpi-c:#818cf8;'>
+                           <div class='nx-kpi-label'>Revenue After Boost</div>
+                           <div class='nx-kpi-value' id='nx-boost-rev'>£0.00</div>
+                           <div class='nx-kpi-foot' id='nx-boost-rev-foot'>0 orders converted</div>
+                       </div>
+                   </div>
+                   <div class='nx-grid-2' style='margin-bottom:0;'>
+                       <div style='background:rgba(0,0,0,0.22); border:1px solid rgba(255,255,255,0.05); border-radius:14px; padding:14px;'>
+                           <div style='font-size:0.85em; font-weight:600; color:#e5e7eb; margin-bottom:8px;'>Daily Boosts Sent vs Buyers Converted</div>
+                           <div class='nx-chart-box' style='height:195px;'><canvas id='nxBoostChart'></canvas></div>
+                       </div>
+                       <div style='background:rgba(0,0,0,0.22); border:1px solid rgba(255,255,255,0.05); border-radius:14px; padding:14px; display:flex; flex-direction:column;'>
+                           <div style='font-size:0.85em; font-weight:600; color:#e5e7eb; margin-bottom:8px;'>Recent Buyers After Boost</div>
+                           <div id='nx-boost-recent' style='flex:1; max-height:195px; overflow-y:auto; padding-right:4px;'></div>
+                       </div>
+                   </div>
+               </div>
                <div style='margin-bottom:14px;'><div class='box'><div class='nx-chart-head'><div><h3 class='nx-chart-title'>Revenue &amp; orders</h3><div class='nx-chart-sub'>Daily revenue (line) and number of orders (bars)</div></div></div><div class='nx-chart-box tall'><canvas id='nxRevOrdersChart'></canvas></div></div></div>
                <div class='nx-grid-2'><div class='box'><div class='nx-chart-head'><div><h3 class='nx-chart-title'>Peak sales hours</h3><div class='nx-chart-sub'>All-time sales by hour of day (server time)</div></div><span class='nx-chart-sub' id='nx-peak-note' style='margin:0;'></span></div><div class='nx-chart-box'><canvas id='hourlyChart'></canvas></div></div><div class='box'><div class='nx-chart-head'><div><h3 class='nx-chart-title'>Revenue by weekday</h3><div class='nx-chart-sub'>Which days perform best in the selected period</div></div></div><div class='nx-chart-box'><canvas id='dowChart'></canvas></div></div></div>
                <div class='nx-grid-3'><div class='box'><div class='nx-chart-head'><div><h3 class='nx-chart-title'>Top products</h3><div class='nx-chart-sub'>Units sold, all-time</div></div></div><div class='nx-chart-box'><canvas id='topProductsBarChart'></canvas></div></div><div class='box'><div class='nx-chart-head'><div><h3 class='nx-chart-title'>Revenue by category</h3><div class='nx-chart-sub'>Estimated from catalogue prices</div></div></div><div class='nx-chart-box'><canvas id='categoryRevenueChart'></canvas></div></div><div class='box'><div class='nx-chart-head'><div><h3 class='nx-chart-title'>Ticket conversion</h3><div class='nx-chart-sub'>Shop tickets that ended in a sale</div></div><span class='nx-chart-sub' id='nx-funnel-note' style='margin:0;'></span></div><div class='nx-chart-box'><canvas id='funnelChart'></canvas></div></div></div>
@@ -8043,6 +8344,14 @@ const server = http.createServer(async (req, res) => {
                         <div><span class="msg-vars">Variables: {user}</span></div>
                     </div>
 
+                    <!-- Sexy Open-Ticket Boost -->
+                    <div class="msg-card" style="border-left-color: #ec4899;">
+                        <div class="msg-header"><div><h3 class="msg-title" style="color:#f472b6;">🔥 Sexy Open-Ticket Boost (-25%)</h3><p class="msg-desc">Sent when you click 'Boost Open Shop Tickets' (unlocks SEXY25 automatically in every open shop room).</p></div></div>
+                        <button class="ai-generate-btn" onclick="window.generateMessageAI('shop_ticket_boost')">✨ AI Rewrite</button>
+                        <textarea id="msg_shop_ticket_boost" class="msg-input" placeholder="Loading..."></textarea>
+                        <div><span class="msg-vars">Variables: {user}, {promo}, {discount}, {featured}</span></div>
+                    </div>
+
                     <!-- Ticket Win-back (D+1) -->
                     <div class="msg-card" style="border-left-color: var(--accent-blue);">
                         <div class="msg-header"><div><h3 class="msg-title">Next-Day Win-Back (DM)</h3><p class="msg-desc">Sent the next day with WELCOME20 if the user left without buying.</p></div></div>
@@ -8701,7 +9010,7 @@ let PIN='', rawStats={}, PRODUCT_DATA={}, lastTxCount=0, currentMonthRevenue=0, 
                    'shop_welcome', 'shop_empty', 'ticket_ready', 'vip_welcome',
                    'maintenance_embed_title', 'maintenance_embed_desc', 'checkout_success_dm',
                    'checkout_failed_dm', 'checkout_complete_channel', 'invalid_code',
-                   'already_validated', 'code_limit_reached', 'ticket_reminder', 'ticket_winback',
+                   'already_validated', 'code_limit_reached', 'ticket_reminder', 'shop_ticket_boost', 'ticket_winback',
                    'upsell_offer', 'vip_offer', 'drop_announcement', 'custom_request_received',
                    'key_help', 'order_number_hint', 'promo_needs_voucher'
                ];
@@ -8933,7 +9242,7 @@ let PIN='', rawStats={}, PRODUCT_DATA={}, lastTxCount=0, currentMonthRevenue=0, 
                    'shop_welcome', 'shop_empty', 'ticket_ready', 'vip_welcome',
                    'maintenance_embed_title', 'maintenance_embed_desc', 'checkout_success_dm',
                    'checkout_failed_dm', 'checkout_complete_channel', 'invalid_code',
-                   'already_validated', 'code_limit_reached', 'ticket_reminder', 'ticket_winback',
+                   'already_validated', 'code_limit_reached', 'ticket_reminder', 'shop_ticket_boost', 'ticket_winback',
                    'upsell_offer', 'vip_offer', 'drop_announcement', 'custom_request_received',
                    'key_help', 'order_number_hint', 'promo_needs_voucher'
                ];
@@ -11532,15 +11841,91 @@ let PIN='', rawStats={}, PRODUCT_DATA={}, lastTxCount=0, currentMonthRevenue=0, 
                     var fTotalObj = (s.funnel && s.funnel.total) || {};
                     var growthRow = '<div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:12px;font-size:0.82em;color:var(--nx-text-2);">' +
                         '<span style="background:rgba(255,255,255,0.05);padding:5px 10px;border-radius:8px;">⏰ Reminders: <b>' + fmtInt(fTotalObj.ticket_reminded || 0) + '</b></span>' +
+                        '<span style="background:rgba(236,72,153,0.14);color:#fbcfe8;padding:5px 10px;border-radius:8px;">🔥 Ticket boosts: <b>' + fmtInt(fTotalObj.ticket_boost_sent || 0) + '</b> → <b>' + fmtInt(((s.growth && s.growth.ticketBoost) || {}).uniqueBuyers || 0) + ' buyers</b></span>' +
                         '<span style="background:rgba(255,255,255,0.05);padding:5px 10px;border-radius:8px;">💌 Win-backs: <b>' + fmtInt(fTotalObj.winback_sent || 0) + '</b></span>' +
                         '<span style="background:rgba(255,255,255,0.05);padding:5px 10px;border-radius:8px;">👑 VIP offers: <b>' + fmtInt(fTotalObj.vip_offer_sent || 0) + '</b></span>' +
-                        '<span style="background:rgba(255,255,255,0.05);padding:5px 10px;border-radius:8px;">🔥 Peak drops: <b>' + fmtInt(fTotalObj.drop_announced || 0) + '</b></span>' +
+                        '<span style="background:rgba(255,255,255,0.05);padding:5px 10px;border-radius:8px;">🚀 Peak drops: <b>' + fmtInt(fTotalObj.drop_announced || 0) + '</b></span>' +
                         '</div>';
                     vr.innerHTML = growthRow + (rEntries.length ? rEntries.map(function(x) {
                         var labelMap = { order_number: '🧾 Order number pasted (O-XXXX)', used: '🔁 Key already redeemed', invalid: '❌ Unrecognised key', invalid_format: '✏️ Incomplete / short format', expired: '⌛ Key expired', currency: '💱 Wrong currency', timeout: '⏳ Rewarble timeout', unavailable: '🔌 Rewarble unavailable', config: '⚙️ API credentials issue' };
                         var lbl = labelMap[x.k] || escapeHTML(x.k);
                         return '<div class="nx-cust" style="padding:8px 0;"><div class="nx-cust-main"><div class="nx-cust-row"><span class="nx-cust-name">' + lbl + '</span><span class="nx-cust-val">' + fmtInt(x.v) + '</span></div><div class="nx-cust-bar"><i style="background:linear-gradient(90deg, rgba(248,113,113,0.45), #f87171); width:' + Math.max(4, Math.round(x.v / rMax * 100)) + '%"></i></div></div></div>';
                     }).join('') : '<div class="nx-chart-empty show" style="position:static; padding:28px 0;">No voucher failures recorded yet</div>');
+                }
+
+                // 🔥 Open Shop Ticket Boost (Relance) Analytics
+                var tb = (s.growth && s.growth.ticketBoost) || {};
+                var tbDaily = tb.daily || {};
+                var tbUsers = tb.users || {};
+                var allTimeBuyers = parseInt(tb.uniqueBuyers, 10) || 0;
+                var allTimeReached = Object.keys(tbUsers).length;
+                var allTimeSent = parseInt(tb.messagesSent, 10) || 0;
+                var allTimeOrders = parseInt(tb.conversions, 10) || 0;
+                var allTimeRev = parseFloat(tb.revenueGenerated) || 0;
+                var pSent = 0, pBuyers = 0, pOrders = 0, pRev = 0;
+                keys.forEach(function(k) {
+                    var d = tbDaily[k];
+                    if (d) {
+                        pSent += parseInt(d.sent, 10) || 0;
+                        pBuyers += parseInt(d.buyers, 10) || 0;
+                        pOrders += parseInt(d.orders, 10) || 0;
+                        pRev += parseFloat(d.revenue) || 0;
+                    }
+                });
+                var dispBuyers = n > 0 ? pBuyers : allTimeBuyers;
+                var dispSent = n > 0 ? pSent : allTimeSent;
+                var dispOrders = n > 0 ? pOrders : allTimeOrders;
+                var dispRev = n > 0 ? pRev : allTimeRev;
+                var baseDenom = n > 0 ? pSent : (allTimeReached || allTimeSent);
+                var boostRate = baseDenom > 0 ? Math.min(100, Math.round((dispBuyers / baseDenom) * 100)) : 0;
+
+                setKpi('nx-boost-buyers', fmtInt(dispBuyers), n > 0 ? fmtInt(allTimeBuyers) + ' unique buyer(s) all-time' : 'people purchased after boost');
+                setKpi('nx-boost-sent', fmtInt(dispSent), fmtInt(tb.campaigns || 0) + ' campaign(s) · ' + fmtInt(allTimeReached) + ' customer(s) reached');
+                setKpi('nx-boost-rate', boostRate + '%', baseDenom > 0 ? fmtInt(dispBuyers) + ' / ' + fmtInt(baseDenom) + (n > 0 ? ' boosted in period' : ' boosted customers') : 'boosted users → buyers');
+                setKpi('nx-boost-rev', NX.money(dispRev), fmtInt(dispOrders) + ' post-boost order(s)' + (n > 0 && allTimeRev > dispRev ? ' · ' + NX.money(allTimeRev) + ' total' : ''));
+                if ($('nx-boost-last-note')) {
+                    if (tb.lastCampaignAt) {
+                        var minsAgo = Math.max(0, Math.floor((Date.now() - tb.lastCampaignAt) / 60000));
+                        var agoTxt = minsAgo < 1 ? 'just now' : (minsAgo < 60 ? minsAgo + 'm ago' : (minsAgo < 1440 ? Math.floor(minsAgo / 60) + 'h ago' : Math.floor(minsAgo / 1440) + 'd ago'));
+                        $('nx-boost-last-note').textContent = 'Last boost: ' + agoTxt + ' (' + fmtInt(tb.lastCampaignSent || 0) + ' ticket' + ((tb.lastCampaignSent || 0) === 1 ? '' : 's') + ')';
+                    } else {
+                        $('nx-boost-last-note').textContent = 'No boost sent yet';
+                    }
+                }
+                if ($('nxBoostChart')) {
+                    var bSentVals = keys.map(function(k) { return tbDaily[k] ? (parseInt(tbDaily[k].sent, 10) || 0) : 0; });
+                    var bBuyVals = keys.map(function(k) { return tbDaily[k] ? (parseInt(tbDaily[k].buyers, 10) || 0) : 0; });
+                    NX.chart('nxBoostChart', {
+                        type: 'bar',
+                        data: {
+                            labels: keys.map(function(k) { return labelOf(k); }),
+                            datasets: [
+                                { type: 'bar', label: 'Tickets boosted', data: bSentVals, backgroundColor: 'rgba(245, 158, 11, 0.45)', hoverBackgroundColor: '#f59e0b', borderRadius: 4, borderSkipped: false, maxBarThickness: 16, order: 2 },
+                                { type: 'line', label: 'People who bought', data: bBuyVals, borderColor: '#ec4899', backgroundColor: vGrad('236, 72, 153', 0.28, 0), fill: true, borderWidth: 2.5, tension: 0.35, pointRadius: 2, pointHoverRadius: 5, order: 1 }
+                            ]
+                        },
+                        options: {
+                            responsive: true, maintainAspectRatio: false, interaction: { mode: 'index', intersect: false },
+                            plugins: { legend: { position: 'top', align: 'end' }, tooltip: tooltip({ callbacks: {
+                                title: function(items) { return items.length ? labelOf(keys[items[0].dataIndex], true) : ''; },
+                                label: function(c) { return ' ' + c.dataset.label + ': ' + fmtInt(c.parsed.y); }
+                            } }) },
+                            scales: { x: axisX(7), y: axisY(false) }
+                        }
+                    });
+                    NX.empty('nxBoostChart', pSent === 0 && pBuyers === 0 && allTimeSent === 0, 'Launch your first ticket boost to track conversions');
+                }
+                var brEl = $('nx-boost-recent');
+                if (brEl) {
+                    var recList = Array.isArray(tb.recentConversions) ? tb.recentConversions.slice(0, 12) : [];
+                    brEl.innerHTML = recList.length ? recList.map(function(rc) {
+                        var uName = (typeof escapeHTML === 'function') ? escapeHTML(rc.username || 'Customer') : (rc.username || 'Customer');
+                        var rawItems = rc.items || rc.item || 'Shop Order';
+                        var pItem = (typeof escapeHTML === 'function') ? escapeHTML(rawItems) : rawItems;
+                        var dMin = parseInt(rc.minutesToBuy !== undefined ? rc.minutesToBuy : rc.delayMinutes, 10) || 0;
+                        var delayStr = dMin <= 1 ? '~1m after boost' : (dMin < 60 ? dMin + 'm after boost' : Math.round(dMin / 60 * 10) / 10 + 'h after boost');
+                        return '<div class="nx-cust" style="padding:7px 0; border-bottom:1px solid rgba(255,255,255,0.04);"><div class="nx-cust-main"><div class="nx-cust-row"><span class="nx-cust-name">💋 ' + uName + ' <span style="font-weight:400;font-size:0.8em;color:var(--nx-text-3);">· ' + pItem + '</span></span><span class="nx-cust-val" style="color:#34d399;">' + NX.money(rc.amount || 0) + '</span></div><div style="font-size:0.76em;color:var(--nx-text-3);margin-top:2px;">Converted ' + delayStr + ((rc.hasUpsell || rc.isUpsell) ? ' · 🔥 +Upsell' : '') + '</div></div></div>';
+                    }).join('') : '<div class="nx-chart-empty show" style="position:static; padding:42px 0;">No post-boost purchases recorded yet</div>';
                 }
             };
             window.renderAnalyticsCharts = function() { NX.renderAnalytics(); };
@@ -11675,6 +12060,48 @@ let PIN='', rawStats={}, PRODUCT_DATA={}, lastTxCount=0, currentMonthRevenue=0, 
                 else showToast('Alert test failed (' + r.status + ')', 'error');
             } catch (e) { showToast('Alert test failed', 'error'); }
             if (btn) btn.disabled = false;
+        };
+
+        // 🔥 [UI_ACTION_ASYNC: boostOpenShopTickets] - Relance tous les salons shop-* ouverts avec une offre sexy (-25% SEXY25)
+        window.boostOpenShopTickets = async function(btn) {
+            let count = null;
+            try {
+                const r = await fetch('/api/tickets', { cache: 'no-store' });
+                if (r.ok) {
+                    const list = await r.json();
+                    count = (Array.isArray(list) ? list : []).filter(function(t) { return String(t.name || '').indexOf('shop-') === 0; }).length;
+                }
+            } catch (e) {}
+            if (count === 0) { showToast('No open shop tickets to boost right now'); return; }
+            const ok = await window.customConfirm(
+                '🔥 BOOST OPEN SHOP TICKETS',
+                'Send a flirty, enticing -25% VIP offer (code SEXY25 auto-unlocked) to ' + (count ? count + ' open shop ticket(s)' : 'all open shop tickets') + '? Customers who buy afterwards will be tracked in Analytics.'
+            );
+            if (!ok) return;
+            if (btn) { btn.classList.add('nx-busy'); btn.disabled = true; }
+            try {
+                const res = await fetch('/api/action', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'boost_open_shop_tickets' }) });
+                const d = await res.json().catch(function() { return {}; });
+                if (res.ok && d.started) {
+                    const secs = Math.max(2, Math.ceil((d.total || 0) * 0.5));
+                    showToast('🔥 Sending sexy -25% boost to ' + (d.total || 0) + ' open shop ticket(s)... (~' + secs + 's)', 'success');
+                    setTimeout(function() {
+                        if (typeof window.loadTicketsForChat === 'function') window.loadTicketsForChat();
+                        if (typeof window.refreshDataSilently === 'function') window.refreshDataSilently(true);
+                        if (window.NX && typeof window.NX.rerender === 'function') window.NX.rerender();
+                        showToast('💋 Boost sent to ' + (d.total || 0) + ' shop ticket(s)! Tracking buyers in Analytics.', 'success');
+                        if (btn) { btn.classList.remove('nx-busy'); btn.disabled = false; }
+                    }, secs * 1000 + 1200);
+                    return;
+                } else if (res.ok && d.total === 0) {
+                    showToast('No unredeemed open shop tickets to boost');
+                } else if (d.running) {
+                    showToast('A ticket boost is already running, please wait', 'error');
+                } else {
+                    showToast('Boost failed (' + res.status + ')', 'error');
+                }
+            } catch (e) { showToast('Boost failed', 'error'); }
+            if (btn) { btn.classList.remove('nx-busy'); btn.disabled = false; }
         };
 
         // 🗑️ [UI_ACTION_ASYNC: deleteAllSupportTickets] - Supprime tous les salons support-* (avec confirmation)
