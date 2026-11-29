@@ -816,27 +816,27 @@ function ensureMemoryInitialized() {
             }
             
             const defaultMessages = {
-                shop_welcome: "👋 Welcome {user}! 🎉\n\n🔥 **This week: save up to 20%** with bundles & VIP — no stress, everything is automatic.\n⭐ Loved by our community — instant delivery in your DMs.\n\n**How to buy (30 seconds):**\n1️⃣ Grab a voucher with the 💳 buttons below (£5 / £10 / £20)\n2️⃣ Paste the **key** here — not the order number (`O-XXXXXXX`)\n3️⃣ Pick your items → delivered instantly in your **DMs** 🚀\n\n⚠️ **Before paying:** open your DMs (Server → Privacy Settings → Direct Messages ✅)\n🛡️ **Our promise:** if anything does not open, reply here and we will fix it free, no questions asked.\n🎁 Invite friends with **🔗 Get Referral Link** — free reward at 10 invites!",
-                shop_empty: "👋 Welcome {user}! 💛\n\n🛍️ **Shop Status**\nWe are restocking right now — please check back in a few minutes.\nYour vouchers stay safe, and we will be back very soon. Thank you for your patience! ✨",
-                ticket_ready: "✅ Your private channel is ready: {channel}\nWe are happy to help you here — just follow the steps above. 💛",
-                vip_welcome: "👑 **WELCOME TO VIP!** Your 30-day pass is now active. 🎉\n\nYou now enjoy:\n• Exclusive VIP content\n• **20% off** everything in the shop\n• Early access to new drops\n\nThank you for supporting us — we are thrilled to have you with us! 💛",
-                maintenance_embed_title: "🚧 Shop Under Maintenance",
-                maintenance_embed_desc: "We are updating the shop to serve you better. 💛\n\n⏳ **Expected return:** {time}.\n\nPlease try again later. Your codes and purchases are perfectly safe — nothing is lost. Thank you for your patience! ✨",
-                checkout_success_dm: "✨ **Purchase Successful!** Here is your item: {product}\n🔗 {link}\n\n🛡️ If the link does not open, just reply here — we will replace it free in a few minutes.\n⭐ Happy with it? A quick review in your ticket helps us a lot!\n🔥 Want more? Check the Mystery Box in the shop — one click to add it.",
-                checkout_failed_dm: "⚠️ We could not DM you '{product}' — your DMs might be closed. 💛\nPlease open them (Server → Privacy Settings → Direct Messages ✅) and reply here, and we will resend it right away.",
-                checkout_complete_channel: "✅ **Products delivered to your DMs!** 🎉\nThank you so much for your purchase! 💛\n⭐ You can leave a quick review here before we close (in 60 seconds) — it means the world to us.",
-                invalid_code: "❌ **This does not look like a complete Rewarble key.**\nCopy the **full key** from your order (every character) and paste it **alone** in this chat.\n🔑 Not sure where it is? Press **Where is my key?** above — we will guide you step by step. 💛",
-                already_validated: "✅ Your code is already validated! Please select your items from the menu below. 💛",
-                code_limit_reached: "❌ Sorry, this code has reached its usage limit! 💛\nPlease buy a new voucher with the 💳 buttons, or press **Need help** and we will sort it out with you.",
-                ticket_reminder: "👋 Hi {user}! Just a friendly reminder — your ticket is still open. 💛\n\nWhen you are ready, paste your **Rewarble key** here (not the order number) and the menu will appear right away.\n💳 No voucher yet? Use the 💳 buttons in the shop channel.\n🎧 Stuck? Press **Need help** — we reply within a few minutes during peak hours (11:00–14:00 Brussels).",
-                ticket_winback: "👋 Hi {user}! We noticed you did not finish your purchase yesterday. 💛\n\nNo worries at all — your ticket is still here. Paste your **Rewarble key** whenever you are ready, or press **Need help** and we will help you personally.\n🎁 As a thank you for coming back, use code **WELCOME20** for **-20%** on your items!",
-                upsell_offer: "🔥 **One more thing, {user}!**\n\nYou just bought **{product}**. Many customers also love **{upsell}** — get it now with **-20%** using your remaining balance.\n\n👉 Press the button below to add it instantly. No new voucher needed! 💛",
-                vip_offer: "👑 Hi {user}! Thank you for being one of our favourite customers. 💛\n\nWe would love to invite you to **VIP**:\n• Exclusive content every week\n• **20% off** everything\n• Early access to drops\n\nYour personal VIP offer: **£20 for 30 days** — open a shop ticket and choose **👑 VIP Pass** to join us! 🎉",
-                drop_announcement: "🔥 **NEW DROP IS LIVE!** 🔥\n\n{product} is now available in the shop — {price} only!\n🎁 Use code **{promo}** for **-{discount}%** this weekend.\n👑 VIP members get early access + 20% off.\n\n👉 Open a ticket in the shop channel to grab yours — instant delivery in DMs! 🚀",
-                custom_request_received: "💌 **Thank you, {user}!** We received your custom request: **{product}**.\n\nOur team will reply here within **48 hours** with a quote and next steps. No need to open another ticket — just keep this chat open. 💛",
-                key_help: "🔑 **Where to find your Rewarble key**\n\n**1.** Open the site where you bought the voucher (e.g. Eneba) → **My orders**.\n**2.** Open your **Rewarble** order → click **Reveal key / Show code**.\n**3.** Copy the **key** that appears and paste it **alone** in your ticket.\n\n❌ **Not the key:** the order number (`O-XXXXXXX` / `#O-XXXXXXX`), the receipt number, or the amount.\n💡 Tip: use the site's **Copy** button so no character is missing.\n\nStill stuck? Press **🎧 Need help** and our team will check it with you in a few minutes. 💛",
-                order_number_hint: "⚠️ **Almost there — that looks like your order number, not your voucher key!** 💛\n\n`{code}` is your store **order number**, so it cannot be redeemed directly.\n🔑 You just need the **Rewarble key** itself:\n**1.** Open the site where you bought the voucher → **My orders**\n**2.** Open your **Rewarble** order → click **Reveal / Show key**\n**3.** Copy that key and paste it **alone** right here! ✨",
-                promo_needs_voucher: "🎟️ **Promo code `{code}` saved (-{discount}% OFF)!** 🎉\n\nA promo code gives a discount on your cart, so your **Rewarble voucher key** comes first.\n💳 **Paste your Rewarble key here now** — your **-{discount}%** discount will be applied automatically to your items! 💛\n\n*Need a voucher first? Grab one in seconds using the 💳 Buy buttons above.*"
+                shop_welcome: "Hey {user}! Welcome in 💛\n\nJust send your **Rewarble code** right here and the menu will pop up ✨\n*(Quick tip: keep your DMs open so I can send your items!)*",
+                shop_empty: "Hey {user}! 💛 We're restocking right now — check back in a few minutes! Your code stays 100% safe ✨",
+                ticket_ready: "✨ Come on in, your private chat is ready: {channel} 💛",
+                vip_welcome: "👑 **Welcome to VIP!** Your 30-day pass is live 🎉\n\nYou now get **20% off** everything, exclusive content, and early drops. Thank you so much for being with us! 💛",
+                maintenance_embed_title: "🚧 Quick Break — Back Soon!",
+                maintenance_embed_desc: "We're doing a quick update right now 💛\n\n⏳ **Back online:** {time}\n\nDon't worry, your codes and orders are 100% safe! ✨",
+                checkout_success_dm: "Here is your order: **{product}** 🎉\n🔗 {link}\n\nAny trouble opening it? Just open a help ticket and we'll fix it for free right away 💛",
+                checkout_failed_dm: "Oops, I couldn't DM you **{product}** — your DMs are closed! 💛\nTurn on Direct Messages in your server privacy settings and reply here so we can send it right over ✨",
+                checkout_complete_channel: "✅ **Sent to your DMs!** Enjoy, and thank you so much! 💛\n*(This chat closes in 60s — feel free to leave a quick ⭐ review in your DMs!)*",
+                invalid_code: "Hmm, that doesn't look like a full Rewarble code 🤔\nCopy the whole code from your order and send it alone here — or tap **🔑 Where's my code?** above! 💛",
+                already_validated: "✅ Your code is already active! Just pick what you want from the menu above 💛",
+                code_limit_reached: "Aw, this promo code has all been used up! 💛 Send a Rewarble code instead, or tap **🎧 Need help**.",
+                ticket_reminder: "Hey {user}! Still there? 😊 Whenever you're ready, just send your **Rewarble code** here — or tap **🎧 Need help** if you're stuck! 💛",
+                ticket_winback: "Hey {user}! Just checking in 💛 If you still want to grab something, use code **WELCOME20** for **-20% off** next time! ✨",
+                upsell_offer: "🔥 Hey {user}, want to add **{upsell}** for **-{discount}% off** with your leftover balance? Just tap below — 1 click, no extra code needed! 💛",
+                vip_offer: "👑 Hey {user}! Thanks so much for supporting us 💛\nWant **20% off everything** + exclusive weekly drops? Grab the **👑 VIP Pass** (£20 for 30 days) anytime in the shop! 🎉",
+                drop_announcement: "🔥 **NEW DROP IS LIVE!** 🔥\n\n**{product}** is out now for **{price}**!\n🎁 Code **{promo}** gives you **-{discount}% off** right now.\n\n👉 Tap **📩 Redeem Code** below to grab yours — sent straight to your DMs! 🚀",
+                custom_request_received: "💌 **Got it, {user}!** We received your custom request (**{product}**) 💛\nWe'll get back to you within **48 hours** — thank you!",
+                key_help: "🔑 **Where to find your code:**\n1. Open your order (e.g. on Eneba).\n2. Tap **Show key / Reveal code**.\n3. Copy that code and send it right here!\n\n*(Don't send the `O-...` order number — just the code itself 😊 Stuck? Tap **🎧 Need help**!)*",
+                order_number_hint: "Oops, `{code}` is your order number, not the code itself! 😊\nOpen your order → tap **Show key / Reveal code** → copy that code and send it here 💛",
+                promo_needs_voucher: "🎟️ Nice! Your **-{discount}%** promo (`{code}`) is saved 🎉\nNow send your **Rewarble code** here and the discount will apply automatically 💛"
             };
             if (!memoryStats.messages) memoryStats.messages = { ...defaultMessages };
             else {
@@ -845,9 +845,9 @@ function ensureMemoryInitialized() {
                 }
             }
             if (!memoryStats.settings) memoryStats.settings = { invite_reward_threshold: 10, maintenance: { active: false, endsAt: 0, channelId: "" } };
-            if (!memoryStats.settings.english_growth_messages_v1) {
+            if (!memoryStats.settings.english_growth_messages_v2) {
                 memoryStats.messages = { ...memoryStats.messages, ...defaultMessages };
-                memoryStats.settings.english_growth_messages_v1 = true;
+                memoryStats.settings.english_growth_messages_v2 = true;
                 setTimeout(() => syncCloud(), 3500);
             }
 
@@ -2690,8 +2690,8 @@ async function sendShopSetup(channel, templateOverride = null) {
             shopEmbed.addFields({ name: catName, value: '> ' + items.join('\n> '), inline: true });
             isFirst = false;
         }
-        shopEmbed.addFields({ name: '━━━━━━━━━━━━━━━━━━━━━━\n🛒 HOW TO BUY IN 3 SIMPLE STEPS:', value: '> 1️⃣ **BUY** — Click a payment link below to get a voucher code.\n> 2️⃣ **REDEEM** — Click the green **📩 Redeem Code** button and paste your code in your private ticket.\n> 3️⃣ **RECEIVE** — Select your item and get it instantly in your DMs! 🚀\n\n🛡️ **Our promise:** if anything does not open, reply in your ticket and we will fix it free.\n👑 **VIP:** 20% off everything + early access to drops.\n🎁 **FREE REWARDS:** Use **🔗 Get Referral Link** to invite friends and earn a 30% reward at 10 invites!' });
-        shopEmbed.setFooter({ text: 'Nexus • Secure & Automatic 🔒 • We are here for you 💛' });
+        shopEmbed.addFields({ name: '━━━━━━━━━━━━━━━━━━━━━━\n🛒 How it works:', value: '> **1.** Grab a voucher with the **💳 Buy** buttons below.\n> **2.** Tap **📩 Redeem Code** and send your code.\n> **3.** Pick what you want — it goes straight to your **DMs**! 🚀\n\n💛 *Any issue? We fix it for free. Invite friends for a **30% reward**!*' });
+        shopEmbed.setFooter({ text: 'Instant DM delivery • Friendly support anytime 💛' });
     }
 
     console.log("SENDING PREVIEW TO", channel.id, "EMBEDS:", JSON.stringify(shopEmbed.toJSON()), "COMPONENTS:", JSON.stringify(componentsToSend.map(c => c.toJSON())));
@@ -2832,8 +2832,23 @@ client.on('interactionCreate', async (interaction) => {
         // 🔑 Aide : où trouver la clé Rewarble (réponse privée instantanée)
         if (interaction.isButton && interaction.isButton() && interaction.customId === 'help_find_key') {
             const keyHelp = (memoryStats.messages && memoryStats.messages.key_help) ||
-                "🔑 **Where to find your Rewarble key**\n\n**1.** Open the site where you bought the voucher (e.g. Eneba) → **My orders**.\n**2.** Open your **Rewarble** order → click **Reveal key / Show code**.\n**3.** Copy the **key** that appears and paste it **alone** in your ticket.\n\n❌ **Not the key:** the order number (`O-XXXXXXX` / `#O-XXXXXXX`), the receipt number, or the amount.\n💡 Tip: use the site's **Copy** button so no character is missing.\n\nStill stuck? Press **🎧 Need help** and our team will check it with you.";
+                "🔑 **Where to find your code:**\n1. Open your order (e.g. on Eneba).\n2. Tap **Show key / Reveal code**.\n3. Copy that code and send it right here!\n\n*(Don't send the `O-...` order number — just the code itself 😊 Stuck? Tap **🎧 Need help**!)*";
             return interaction.reply({ content: keyHelp, ephemeral: true }).catch(() => {});
+        }
+        if (interaction.isButton && interaction.isButton() && interaction.customId === 'need_a_code') {
+            const rows = [];
+            let cur = [];
+            for (const linkObj of Object.values(memoryStats.buy_links || {})) {
+                if (!linkObj || !linkObj.url) continue;
+                cur.push(new ButtonBuilder().setLabel(linkObj.label || '💳 Buy').setStyle(ButtonStyle.Link).setURL(linkObj.url));
+                if (cur.length === 5) { rows.push(new ActionRowBuilder().addComponents(cur)); cur = []; }
+            }
+            if (cur.length) rows.push(new ActionRowBuilder().addComponents(cur));
+            return interaction.reply({
+                content: "💳 **Pick an amount below to grab your Rewarble code**, then send the code right here in your ticket! 💛",
+                components: rows.slice(0, 5),
+                ephemeral: true
+            }).catch(() => {});
         }
         // --- MAINTENANCE SHIELD ---
         const mMode = memoryStats.settings?.maintenance;
@@ -3027,20 +3042,17 @@ client.on('interactionCreate', async (interaction) => {
                         const recent = await existingChannel.messages.fetch({ limit: 20 });
                         if (!recent.some(m => m.author && m.author.id === client.user.id)) {
                             if (!channelStates.has(existingChannel.id)) channelStates.set(existingChannel.id, { validated: false, processing: false, promo: null, redeemed: false, cart: [], cartItems: [], cartTotal: 0, balance: 0, openedAt: Date.now(), userId: interaction.user.id, username: interaction.user.username });
-                            const repairBuyRows = [];
-                            try {
-                                let cur = [];
-                                for (const linkObj of Object.values(memoryStats.buy_links || {})) {
-                                    if (!linkObj || !linkObj.url) continue;
-                                    cur.push(new ButtonBuilder().setLabel(linkObj.label || '💳 Buy').setStyle(ButtonStyle.Link).setURL(linkObj.url));
-                                    if (cur.length === 5) { repairBuyRows.push(new ActionRowBuilder().addComponents(cur)); cur = []; }
-                                }
-                                if (cur.length) repairBuyRows.push(new ActionRowBuilder().addComponents(cur));
-                            } catch (e) {}
-                            const repairRow = new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('help_find_key').setLabel('🔑 Where is my key?').setStyle(ButtonStyle.Primary), new ButtonBuilder().setCustomId('open_support_ticket').setLabel('🎧 Need help').setStyle(ButtonStyle.Secondary), new ButtonBuilder().setCustomId('request_close_ticket').setLabel('🔒 Request Close').setStyle(ButtonStyle.Danger));
+                            const hasBuyLinks = Object.values(memoryStats.buy_links || {}).some(l => l && l.url);
+                            const repairRow = new ActionRowBuilder();
+                            if (hasBuyLinks) repairRow.addComponents(new ButtonBuilder().setCustomId('need_a_code').setLabel('💳 Need a code?').setStyle(ButtonStyle.Success));
+                            repairRow.addComponents(
+                                new ButtonBuilder().setCustomId('help_find_key').setLabel("🔑 Where's my code?").setStyle(ButtonStyle.Primary),
+                                new ButtonBuilder().setCustomId('open_support_ticket').setLabel('🎧 Need help').setStyle(ButtonStyle.Secondary),
+                                new ButtonBuilder().setCustomId('request_close_ticket').setLabel('🔒 Close').setStyle(ButtonStyle.Danger)
+                            );
                             const hasItems = Object.values(memoryStats.products || {}).some(p => !isArchivedProduct(p) && !(p.stock && p.stock !== "∞" && parseInt(p.stock) <= 0)) || (memoryStats.mystery_box && memoryStats.mystery_box.enabled);
                             const tpl = hasItems ? memoryStats.messages.shop_welcome : memoryStats.messages.shop_empty;
-                            await existingChannel.send({ content: tpl.replace('{user}', '<@' + interaction.user.id + '>'), components: [...repairBuyRows.slice(0, 4), repairRow] });
+                            await existingChannel.send({ content: tpl.replace('{user}', '<@' + interaction.user.id + '>'), components: [repairRow] });
                             systemLog('INFO', 'TICKET_SYS', `Welcome message re-sent in empty ticket ${existingChannel.name}`);
                         }
                     } catch (e) { systemLog('WARN', 'TICKET_SYS', `Could not check/repair ticket ${existingChannel.name}: ${e.message}`); }
@@ -3086,25 +3098,17 @@ client.on('interactionCreate', async (interaction) => {
                 // Mystery Box is added to the product menu after code validation.
                 if (memoryStats.mystery_box && memoryStats.mystery_box.enabled && optCount < 25) optCount++;
 
-                    const closeBtnRow = new ActionRowBuilder().addComponents(
-                        new ButtonBuilder().setCustomId('help_find_key').setLabel('🔑 Where is my key?').setStyle(ButtonStyle.Primary),
+                    const hasBuyLinks = Object.values(memoryStats.buy_links || {}).some(l => l && l.url);
+                    const closeBtnRow = new ActionRowBuilder();
+                    if (hasBuyLinks) closeBtnRow.addComponents(new ButtonBuilder().setCustomId('need_a_code').setLabel('💳 Need a code?').setStyle(ButtonStyle.Success));
+                    closeBtnRow.addComponents(
+                        new ButtonBuilder().setCustomId('help_find_key').setLabel("🔑 Where's my code?").setStyle(ButtonStyle.Primary),
                         new ButtonBuilder().setCustomId('open_support_ticket').setLabel('🎧 Need help').setStyle(ButtonStyle.Secondary),
-                        new ButtonBuilder().setCustomId('request_close_ticket').setLabel('🔒 Request Close').setStyle(ButtonStyle.Danger)
+                        new ButtonBuilder().setCustomId('request_close_ticket').setLabel('🔒 Close').setStyle(ButtonStyle.Danger)
                     );
-                    // Buy buttons inside the ticket (no need to go back to the shop channel)
-                    const ticketBuyRows = [];
-                    try {
-                        let cur = [];
-                        for (const linkObj of Object.values(memoryStats.buy_links || {})) {
-                            if (!linkObj || !linkObj.url) continue;
-                            cur.push(new ButtonBuilder().setLabel(linkObj.label || '💳 Buy').setStyle(ButtonStyle.Link).setURL(linkObj.url));
-                            if (cur.length === 5) { ticketBuyRows.push(new ActionRowBuilder().addComponents(cur)); cur = []; }
-                        }
-                        if (cur.length) ticketBuyRows.push(new ActionRowBuilder().addComponents(cur));
-                    } catch (e) {}
                     const welcomeTpl = optCount > 0 ? memoryStats.messages.shop_welcome : memoryStats.messages.shop_empty;
                     await Promise.all([
-                        channel.send({ content: welcomeTpl.replace('{user}', '<@' + interaction.user.id + '>'), components: [...ticketBuyRows.slice(0, 4), closeBtnRow] }).catch(() => {}),
+                        channel.send({ content: welcomeTpl.replace('{user}', '<@' + interaction.user.id + '>'), components: [closeBtnRow] }).catch(() => {}),
                         nxEdit({ content: memoryStats.messages.ticket_ready.replace('{channel}', '<#' + channel.id + '>') }).catch(() => {})
                     ]);
                     // Friendly 10-minute reminder if no code was pasted yet (abandoned ticket rescue)
@@ -3595,7 +3599,7 @@ client.on('messageCreate', async (message) => {
             const isChatter = input.includes(' ') || input.length > 25 || (!input.match(/[0-9]/) && !isPromo && !isTest);
             
             if (isChatter) {
-                await message.reply('🤖 **I couldn\'t find a Rewarble key in your message.**\nThis ticket is automatic: paste **only your Rewarble key** (copy it from your order) and the menu will appear.\n\n🔑 Can\'t find it? Press **Where is my key?** above.\n🎧 Need a human? Press **Need help** — we reply within a few minutes during peak hours. 💛').catch(()=>{});
+                await message.reply("Hey! 😊 Just send your **Rewarble code** alone here and the menu will pop up ✨\n*(Want to chat with us? Tap **🎧 Need help** above! 💛)*").catch(()=>{});
                 state.processing = false;
                 return;
             }
@@ -3637,14 +3641,14 @@ client.on('messageCreate', async (message) => {
                     if (prevOk) {
                         const when = prevOk.timestamp ? new Date(prevOk.timestamp).toLocaleDateString('en-GB', { day: '2-digit', month: 'short' }) : 'earlier';
                         state.processing = false;
-                        await message.reply(`⚠️ **This key was already redeemed in our shop (${when}).**\nEach Rewarble key works **only once**. If you bought a new voucher, paste its **new key**.\n🎧 You think this is a mistake? Press **Need help** and we'll check it.`).catch(()=>{});
+                        await message.reply(`Oops, this code was already used here (${when})! 😊\nIf you bought a new one, send the **new code** — or tap **🎧 Need help** so we can check it for you 💛`).catch(()=>{});
                         state.processing = false;
                         return;
                     }
                     if (!state.failedKeys) state.failedKeys = [];
                     if (state.failedKeys.includes(input)) {
                         state.processing = false;
-                        await message.reply('🔁 **You already sent this exact key and Rewarble refused it.**\nCheck it character by character (**0** vs **O**, **1** vs **I**, missing dash) or use the **Copy** button on your order page.\n🎧 Still blocked? Press **Need help**.').catch(()=>{});
+                        await message.reply("Hmm, that's the exact same code as before! 🤔 Double-check every letter/number (like `0` vs `O`) or tap **🎧 Need help** and we'll look together 💛").catch(()=>{});
                         state.processing = false;
                         return;
                     }
@@ -3814,11 +3818,11 @@ client.on('messageCreate', async (message) => {
 
                 if(optCount > 0) {
                     const row = new ActionRowBuilder().addComponents(pmenu);
-                    let balText = promoApplied ? `${promoApplied.discount}% OFF (Promo)` : `£${state.balance.toFixed(2)}` + (pendingApplied ? ` + 🎟️ promo **-${pendingApplied.discount}%** on your items` : '');
-                    await message.reply({ content: `✅ **Code validated successfully!** 🎉\n💰 **Balance Available:** ${balText}\n\n**🛒 Step 2: Select your items from the menu below.**\n💛 Tip: bundles save you up to 30% — and VIP members get an extra 20% off!`, components: [row] }).catch(()=>{});
+                    let balText = promoApplied ? `${promoApplied.discount}% OFF` : `£${state.balance.toFixed(2)}` + (pendingApplied ? ` + **-${pendingApplied.discount}%** promo` : '');
+                    await message.reply({ content: `✅ **Code accepted!** 🎉 You've got **${balText}** ready to spend.\nPick what you want below and I'll send it straight to your DMs! 💛`, components: [row] }).catch(()=>{});
                     trackFunnel('menu_shown', { userId: message.author.id });
                 } else {
-                    await message.reply({ content: `✅ **Code validated successfully!**\n❌ Unfortunately, the shop is currently empty. Please try again in a few minutes — your balance is safe. 💛` }).catch(()=>{});
+                    await message.reply({ content: `✅ **Code accepted!** We're restocking right now — don't worry, your balance is safe! 💛` }).catch(()=>{});
                 }
 
             } catch (e) { 
@@ -3856,14 +3860,14 @@ client.on('messageCreate', async (message) => {
                     state.failedKeys.push(input);
                     state.failCount = (state.failCount || 0) + 1;
                     const reasonMsg = {
-                        used: "❌ **This key has already been used.**\nEach Rewarble key works only once. If you just bought a voucher, make sure you copied the **new** key.",
-                        expired: "❌ **This key has expired.**\nContact the site where you bought it, or buy a new voucher with the 💳 buttons.",
-                        currency: "❌ **This voucher's currency isn't accepted.**\nBuy your voucher with the 💳 buttons in the shop channel to get the right one.",
-                        config: "⚠️ **Our payment system has a temporary problem — your key was NOT used.**\nPlease try again in a few minutes. The team has been notified.",
-                        unavailable: "⏳ **Rewarble is temporarily unavailable — your key was NOT used.**\nPlease send it again in 1-2 minutes.",
-                        invalid: "❌ **Rewarble doesn't recognize this key.**\nCheck that you copied the **full Rewarble key** (not the order number) — use the **Copy** button on your order page, then paste it alone here."
+                        used: "Oops, this code was already used! 😊 If you just bought a new voucher, make sure you copied the **new** code.",
+                        expired: "Aw, this code has expired! 💛 Reach out to where you bought it, or grab a fresh one with **💳 Need a code?**.",
+                        currency: "Hmm, this voucher's currency isn't supported here! 😊 Grab a GBP (£) one via **💳 Need a code?**.",
+                        config: "Hold on — our system had a quick hiccup! **Your code was NOT used and is 100% safe** 💛 Try again in a couple minutes.",
+                        unavailable: "Rewarble is taking a quick breather — **your code was NOT used and is safe!** 💛 Send it again in 1–2 minutes.",
+                        invalid: "Hmm, Rewarble didn't recognise that code 🤔 Make sure you copied the **full code** (not the order number) and send it alone here!"
                     }[reason];
-                    const extra = state.failCount >= 3 ? "\n\n🎧 **Several tries failed** — press **Need help** and our team will verify your purchase manually within a few minutes. 💛" : "\n🔑 Need help finding it? Press **Where is my key?** above. 💛";
+                    const extra = state.failCount >= 3 ? "\n🎧 Want us to check it for you? Tap **Need help** above! 💛" : "\n🔑 Not sure where it is? Tap **Where's my code?** above! 💛";
                     systemLog('WARN', 'VALIDATION', `Code refused for ${message.author.username} (reason: ${reason}, HTTP ${rwStatus || '-'}): ${rwText.replace(/\s+/g, ' ').slice(0, 200)}`);
                     trackFunnel('code_failed', { userId: message.author.id, reason });
                     message.reply(reasonMsg + extra).catch(()=>{});
