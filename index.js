@@ -13955,7 +13955,7 @@ let PIN='', rawStats={}, PRODUCT_DATA={}, lastTxCount=0, currentMonthRevenue=0, 
         window.sendMissYouCampaignNow = async function(btn) {
             const ok = await window.customConfirm(
                 '💌 SEND "MISS YOU" TEASE TO PAST BUYERS',
-                'Send a warm, personalized "You\'ve been on my mind…" DM (referencing their last treat + -25% MISSYOU25 code) to inactive past buyers right now?'
+                'Send a warm, personalized "You’ve been on my mind…" DM (referencing their last treat + -25% MISSYOU25 code) to inactive past buyers right now?'
             );
             if (!ok) return;
             if (btn) { btn.classList.add('nx-busy'); btn.disabled = true; }
