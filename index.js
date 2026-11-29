@@ -3451,7 +3451,85 @@ global.broadcastToDashboard = function(type, data) {
 // 🔐 SECURITY: copie de memoryStats sans les secrets (sessions, passkeys) pour les réponses API
 function publicStats() { const { activeSessions, passkeys, ...rest } = memoryStats; return rest; }
 
+// ⚡ PERF: compression brotli/gzip + ETag (avant : aucune compression, la page du dashboard pesait plus de 600 Ko)
+const zlib = require('zlib');
+const NX_ZIP_MIN_BYTES = 1024;
+const NX_ZIP_TYPES = /text\/html|application\/json|javascript|text\/markdown|text\/plain|text\/css|svg/;
+const nxZipCache = new Map(); // etag + encodage -> buffer compressé (pages HTML volumineuses uniquement)
+function nxEnableCompression(req, res) {
+    if (req.method === 'HEAD') return;
+    const ae = String(req.headers['accept-encoding'] || '');
+    const useBr = /\bbr\b/.test(ae);
+    const useGz = /\bgzip\b/.test(ae);
+    if (!useBr && !useGz) return;
+    const origWriteHead = res.writeHead;
+    const origEnd = res.end;
+    let wh = null; // arguments de writeHead retardés
+    res.writeHead = function (code, a, b) {
+        wh = [code];
+        if (typeof a === 'string') { wh.push(a); if (b && typeof b === 'object') wh.push(b); }
+        else if (a && typeof a === 'object') wh.push(a);
+        return res;
+    };
+    const origWrite = res.write;
+    res.write = function () { // flux (pipe) : on envoie les en-têtes retardés et on laisse passer sans compression
+        if (wh) { origWriteHead.apply(res, wh); wh = null; }
+        return origWrite.apply(res, arguments);
+    };
+    res.end = function (chunk, enc, cb) {
+        if (typeof chunk === 'function') { cb = chunk; chunk = undefined; enc = undefined; }
+        else if (typeof enc === 'function') { cb = enc; enc = undefined; }
+        const flush = () => { if (wh) origWriteHead.apply(res, wh); return origEnd.call(res, chunk, enc, cb); };
+        try {
+            if (chunk == null || res.headersSent || res.writableEnded) return flush();
+            const status = wh ? wh[0] : (res.statusCode || 200);
+            const hobj = wh ? (wh[wh.length - 1] && typeof wh[wh.length - 1] === 'object' ? wh[wh.length - 1] : {}) : {};
+            const lower = {};
+            Object.keys(res.getHeaders()).forEach(k => { lower[k.toLowerCase()] = res.getHeader(k); });
+            Object.keys(hobj).forEach(k => { lower[k.toLowerCase()] = hobj[k]; });
+            const ct = String(lower['content-type'] || '').toLowerCase();
+            if (!NX_ZIP_TYPES.test(ct) || lower['content-encoding'] || lower['content-range']) return flush();
+            if (status < 200 || status === 204 || status === 304) return flush();
+            const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk), typeof enc === 'string' ? enc : 'utf8');
+            if (buf.length < NX_ZIP_MIN_BYTES) return flush();
+            const isBigHtml = ct.includes('text/html') && buf.length > 50000;
+            const outHeaders = {};
+            Object.keys(hobj).forEach(k => { if (k.toLowerCase() !== 'content-length') outHeaders[k] = hobj[k]; });
+            let etag = null;
+            if (isBigHtml && req.method === 'GET') {
+                etag = 'W/"' + require('crypto').createHash('sha1').update(buf).digest('hex').slice(0, 24) + '"';
+                outHeaders['ETag'] = etag;
+                if (!lower['cache-control']) outHeaders['Cache-Control'] = 'private, no-cache';
+                if (req.headers['if-none-match'] === etag) {
+                    origWriteHead.call(res, 304, { 'ETag': etag, 'Cache-Control': outHeaders['Cache-Control'] || String(lower['cache-control']) });
+                    return origEnd.call(res);
+                }
+            }
+            const encName = useBr ? 'br' : 'gzip';
+            const finish = (out) => {
+                if (res.destroyed || res.writableEnded) return;
+                outHeaders['Content-Encoding'] = encName;
+                outHeaders['Vary'] = lower['vary'] ? String(lower['vary']) + ', Accept-Encoding' : 'Accept-Encoding';
+                outHeaders['Content-Length'] = out.length;
+                origWriteHead.call(res, status, outHeaders);
+                origEnd.call(res, out, cb);
+            };
+            const cacheKey = etag ? etag + encName : null;
+            if (cacheKey && nxZipCache.has(cacheKey)) return finish(nxZipCache.get(cacheKey));
+            const done = (err, out) => {
+                if (err || !out) return flush();
+                if (cacheKey) { if (nxZipCache.size >= 6) nxZipCache.delete(nxZipCache.keys().next().value); nxZipCache.set(cacheKey, out); }
+                finish(out);
+            };
+            if (useBr) zlib.brotliCompress(buf, { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 4, [zlib.constants.BROTLI_PARAM_SIZE_HINT]: buf.length } }, done);
+            else zlib.gzip(buf, { level: 6 }, done);
+            return res;
+        } catch (e) { return flush(); }
+    };
+}
+
 const server = http.createServer(async (req, res) => {
+    nxEnableCompression(req, res);
 
     if (req.url.startsWith('/mobile-auth') && req.method === 'GET') {
         const hasPasskeys = memoryStats.passkeys && memoryStats.passkeys.length > 0;
@@ -5164,7 +5242,7 @@ const server = http.createServer(async (req, res) => {
         res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
         const dashboardHTML = `<!DOCTYPE html>
 <html lang='en'>
-<head><link rel='icon' href='data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>âš¡</text></svg>'>
+<head><style id='nx-perf'>html.nx-hidden *,html.nx-hidden *::before,html.nx-hidden *::after{animation-play-state:paused!important;}@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important;scroll-behavior:auto!important;}}@media (max-width:900px),(hover:none){*,*::before,*::after{backdrop-filter:none!important;-webkit-backdrop-filter:none!important;}.nx-orb{display:none!important;}}</style><link rel='icon' href='data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>âš¡</text></svg>'>
     <script>
         (function() {
             const themes = {
@@ -5248,9 +5326,9 @@ const server = http.createServer(async (req, res) => {
         ::-webkit-scrollbar-thumb:hover { background: rgba(255,255,255,0.2); }
 
         /* === CORE KEYFRAMES === */
-        @keyframes fadeUp { from { opacity:0; transform:translateY(18px); filter:blur(4px); } to { opacity:1; transform:translateY(0); filter:blur(0); } }
+        @keyframes fadeUp { from { opacity:0; transform:translateY(18px); } to { opacity:1; transform:translateY(0); } }
         @keyframes fadeInSmooth { from { opacity:0; transform:translateY(8px); } to { opacity:1; transform:translateY(0); } }
-        @keyframes slideUpFade { from { opacity:0; transform:translateY(30px); filter:blur(8px); } to { opacity:1; transform:translateY(0); filter:blur(0); } }
+        @keyframes slideUpFade { from { opacity:0; transform:translateY(30px); } to { opacity:1; transform:translateY(0); } }
         @keyframes slideInRight { from { opacity:0; transform:translateX(20px); } to { opacity:1; transform:translateX(0); } }
         @keyframes zoomIn { from { opacity:0; transform:scale(0.93); } to { opacity:1; transform:scale(1); } }
         @keyframes popIn { 0% { opacity:0; transform:scale(0.85); } 60% { transform:scale(1.04); } 100% { opacity:1; transform:scale(1); } }
@@ -5258,7 +5336,7 @@ const server = http.createServer(async (req, res) => {
         @keyframes shimmer { 0% { background-position: -400px 0; } 100% { background-position: 400px 0; } }
         @keyframes pulseDot { 0%,100% { box-shadow:0 0 0 0 rgba(var(--accent-green-rgb),0.4); } 50% { box-shadow:0 0 0 6px rgba(var(--accent-green-rgb),0); } }
         @keyframes pulseGlow { 0% { box-shadow:0 0 6px rgba(var(--accent-green-rgb),0.2); } 100% { box-shadow:0 0 18px rgba(var(--accent-green-rgb),0.55); } }
-        @keyframes breatheGlow { 0% { opacity:0.12; transform:scale(1); filter:blur(40px); } 100% { opacity:0.28; transform:scale(1.18); filter:blur(52px); } }
+        @keyframes breatheGlow { 0% { opacity:0.12; transform:scale(1); } 100% { opacity:0.28; transform:scale(1.18); } }
         @keyframes ripple { 0% { transform:scale(0) translate(-50%,-50%); opacity:0.5; } 100% { transform:scale(20) translate(-50%,-50%); opacity:0; } }
         @keyframes counterUp { from { opacity:0; transform:translateY(10px); } to { opacity:1; transform:translateY(0); } }
         @keyframes loadBarAnim { 0% { width:0%; } 100% { width:100%; } }
@@ -7814,7 +7892,7 @@ let PIN='', rawStats={}, PRODUCT_DATA={}, lastTxCount=0, currentMonthRevenue=0, 
         }
 
     // 🚀 [FUNCTION: initDashboard] - Déclaration de fonction
-        async function initDashboard() { if(document.getElementById('ui-today-rev')) document.getElementById('ui-today-rev').innerText = 'DEBUG REACHED';
+        async function initDashboard() { if(document.getElementById('ui-today-rev')) document.getElementById('ui-today-rev').innerText = '...';
             const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
             ws = new WebSocket(protocol + '//' + window.location.host + '/ws');
             ws.onmessage = (event) => {
@@ -7871,7 +7949,7 @@ let PIN='', rawStats={}, PRODUCT_DATA={}, lastTxCount=0, currentMonthRevenue=0, 
             const nxOnMessage = ws.onmessage;
             const nxReconnect = () => { setTimeout(() => { try { ws = new WebSocket(protocol + '//' + window.location.host + '/ws'); ws.onmessage = nxOnMessage; ws.onclose = nxReconnect; } catch (e) { nxReconnect(); } }, 3000); };
             ws.onclose = nxReconnect;
-            document.addEventListener('visibilitychange', () => { if (!document.hidden && window.nxRefreshPending) { window.nxRefreshPending = false; window.refreshDataSilently(true); } });
+            document.addEventListener('visibilitychange', () => { document.documentElement.classList.toggle('nx-hidden', document.hidden); if (!document.hidden && window.nxRefreshPending) { window.nxRefreshPending = false; window.refreshDataSilently(true); } });
 
            try{
                const res = await fetch('/api/init-data?t=' + Date.now());
@@ -7974,7 +8052,7 @@ let PIN='', rawStats={}, PRODUCT_DATA={}, lastTxCount=0, currentMonthRevenue=0, 
            };
 
     // 🚀 [FUNCTION: processInitData] - Déclaration de fonction
-        function processInitData(data) { console.log("STARTING processInitData"); 
+        function processInitData(data) { 
             rawStats=data.memoryStats || {}; PRODUCT_DATA=data.PRODUCT_DATA || {}; currentMonthRevenue=data.monthRevenue || 0; PIN=data.PIN || ''; lastTxCount=rawStats.total_transactions||0;
             const notesEl = document.getElementById('personal-notes');
             if (notesEl && document.activeElement !== notesEl) {
@@ -8564,6 +8642,9 @@ let PIN='', rawStats={}, PRODUCT_DATA={}, lastTxCount=0, currentMonthRevenue=0, 
                 const res = await fetch('/api/logs');
                 if (res.ok) {
                     const logs = await res.json();
+                    const nxSig = logs.length + ':' + JSON.stringify(logs[logs.length - 1] || '');
+                    if (window.nxLogSig === nxSig) return;
+                    window.nxLogSig = nxSig;
                     const out = document.getElementById('terminal-output');
                     const isScrolledToBottom = out.scrollHeight - out.clientHeight <= out.scrollTop + 50;
                     let html = '';
@@ -8769,7 +8850,7 @@ let PIN='', rawStats={}, PRODUCT_DATA={}, lastTxCount=0, currentMonthRevenue=0, 
                 
                 if(tabId === 'terminal') {
                     if(typeof window.fetchLogs === 'function') window.fetchLogs();
-                    if(!terminalInterval && typeof window.fetchLogs === 'function') terminalInterval = setInterval(window.fetchLogs, 3000);
+                    if(!terminalInterval && typeof window.fetchLogs === 'function') terminalInterval = setInterval(function() { if (!document.hidden) window.fetchLogs(); }, 3000);
                 } else {
                     if(terminalInterval) { clearInterval(terminalInterval); terminalInterval = null; }
                 }
